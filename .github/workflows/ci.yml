@@ -10,7 +10,7 @@ jobs:
     name: Package tests
     runs-on: xcode-27
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_27.2.app
       - name: Build and test
@@ -20,7 +20,7 @@ jobs:
     name: Demo app (iOS Simulator)
     runs-on: xcode-27
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_27.2.app
       - name: Generate project
