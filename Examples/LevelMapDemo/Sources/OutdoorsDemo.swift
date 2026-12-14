@@ -35,9 +35,10 @@ struct DemoSun {
     /// How golden the light is: strongest with the sun near the horizon.
     private var glow: Double { max(0, 1 - abs(light.elevation - 2) / 14) }
 
-    var haze: Color { mix(Color(red: 0.10, green: 0.14, blue: 0.30), .white, daylight, warm: 0.7) }
     var skyTop: Color { mix(Color(red: 0.03, green: 0.05, blue: 0.16), Color(red: 0.28, green: 0.55, blue: 0.92), daylight, warm: 0.25) }
     var skyHorizon: Color { mix(Color(red: 0.10, green: 0.14, blue: 0.30), Color(red: 0.72, green: 0.86, blue: 0.98), daylight, warm: 1) }
+    /// The haze is the sky's lowest colour, so the ground dissolves into the sky without a seam.
+    var haze: Color { skyHorizon }
 
     private func mix(_ night: Color, _ day: Color, _ t: Double, warm: Double) -> Color {
         let base = night.mix(with: day, by: t)

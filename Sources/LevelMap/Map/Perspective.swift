@@ -574,14 +574,24 @@ struct PlaneTilt: ViewModifier {
                     }
                 }
                 .background {
-                    if let sky {
-                        let size = CGSize(width: mapSize.width, height: mapSize.height + safeArea.top)
-                        sky.make(LevelMapSkyProxy(size: size, horizon: plane.horizonY + safeArea.top))
-                            .frame(width: size.width, height: size.height)
-                            .frame(width: mapSize.width, height: mapSize.height, alignment: .bottom)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
+                    ZStack {
+                        // The ground's edge and the sky's are both soft on the horizon line, so
+                        // what is behind them shows through a little there. Backing the ground
+                        // with the haze colour, which the line itself is, keeps it seamless.
+                        if plane.horizonY > 0 {
+                            plane.hazeColor
+                                .frame(height: max(mapSize.height - plane.horizonY + 1, 0))
+                                .frame(maxHeight: .infinity, alignment: .bottom)
+                        }
+                        if let sky {
+                            let size = CGSize(width: mapSize.width, height: mapSize.height + safeArea.top)
+                            sky.make(LevelMapSkyProxy(size: size, horizon: plane.horizonY + safeArea.top))
+                                .frame(width: size.width, height: size.height)
+                                .frame(width: mapSize.width, height: mapSize.height, alignment: .bottom)
+                        }
                     }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
                 .clipShape(PlaneClip(safeArea: safeArea))
                 .contentShape(PlaneClip(safeArea: safeArea))
