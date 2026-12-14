@@ -45,6 +45,8 @@ the layers change.
   to the next level, for apps where a level is a real goal, such as a place the user walks to.
 - **Accessible.** VoiceOver reads nodes in road order and adds a "Current level" rotor.
 - **Vertical or horizontal**, from either end.
+- **3D.** `.levelMapPerspective(.tilted())` leans a vertical map away from the player. The
+  ground and road tilt, while nodes, scenery and the avatar stand upright and cast soft shadows.
 - **A visual editor.** `LevelMapEditor` lets you drag the road on a live map, then export it as
   Swift or JSON.
 
@@ -55,7 +57,7 @@ iOS 18, macOS 14 and visionOS 1. Swift 6.
 Add the package in Xcode with **File › Add Package Dependencies**, or in `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/Prince2k3/level-map.git", from: "0.4.0"),
+.package(url: "https://github.com/Prince2k3/level-map.git", from: "0.5.0"),
 ```
 
 Then add the `LevelMap` product to your target. If you want the editor, add `LevelMapEditor` to a
