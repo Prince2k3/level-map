@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `levelMapPerspective(_:)` and `LevelMapPerspective`, for viewing a vertical map in 3D, leaning
+  away toward the top of the screen. `.tilted(degrees:distance:haze:shadow:)` sets the lean, how
+  strong the perspective is, a haze at the far end and how dark shadows are. Maps stay `.flat`
+  unless you opt in, and horizontal maps ignore it.
+- On a tilted map only the ground and the road tilt. Nodes, scenery, marks and the avatar stand
+  upright where they meet the ground and get smaller farther off. Nodes, scenery and marks cast a
+  soft shadow on the ground under them.
+- `.belowRoad` and `.aboveRoad` layers lie on the tilted ground with the road.
+- `levelMapStanding(anchor:castsShadow:)` stands a view in an `.aboveNodes` layer upright on the
+  tilted ground, as the map's own nodes stand. It does nothing on a flat map.
+- The demo app has a 3D switch and a `-perspective` launch argument. Its World map has friend
+  and chest marks, and the Trail and Lessons samples stand their pennant and banners upright.
+
 ## 0.4.0 (2026-11-22)
 
 ### Breaking pre-release cleanup
