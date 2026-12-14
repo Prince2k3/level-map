@@ -50,6 +50,43 @@ For physical screen integrations, use `physicalSide` (`.left`, `.right`, `.top`,
 `physicalCrossFraction`, or `LevelPlacement(physicalCrossFraction:heading:axis:layoutDirection:)`.
 The logical initializer defaults to a vertical, left-to-right context when used independently.
 
+## Perspective
+
+A vertical map can lean away from the player, like a board seen from across a table, with
+``SwiftUICore/View/levelMapPerspective(_:)``. Only the ground and the road tilt. Nodes, scenery
+and the avatar stand upright where they meet the ground, and get smaller farther off. Maps are
+flat unless you opt in:
+
+```swift
+LevelMap(levels, route: .serpentine(), startsAtEnd: true, current: current) { context in
+    LevelNode(number: context.index + 1, state: context.state)
+}
+.levelMapPerspective(.tilted(degrees: 45))
+```
+
+Horizontal maps ignore the perspective and stay flat. Each node and piece of scenery casts a
+soft shadow on the ground under it; `.tilted(shadow:)` sets how dark it is, and `0` turns it
+off.
+
+Custom layers follow the ground too. ``LevelMapLayerPlacement/belowRoad`` and
+``LevelMapLayerPlacement/aboveRoad`` layers are part of the ground, and lie on it as the road
+does. ``LevelMapLayerPlacement/aboveNodes`` layers stay upright, so stand each view in one where
+the ground puts it with ``SwiftUICore/View/levelMapStanding(anchor:castsShadow:)``, applied
+before you position it:
+
+```swift
+map.levelMapLayer(.aboveNodes) { geometry in
+    if let point = geometry.point(atLevel: 6) {
+        GoalPennant()
+            .levelMapStanding(anchor: .bottom)
+            .position(point)
+    }
+}
+```
+
+Marks stand upright and cast shadows on their own. On a flat map, `levelMapStanding` does
+nothing.
+
 ## Custom layers
 
 ``SwiftUICore/View/levelMapLayer(_:content:)`` supplies ``LevelMapGeometry`` for the chunks near
@@ -194,6 +231,12 @@ moving together.
 - ``LevelMapGeometry``
 - ``LevelMapLayerPlacement``
 - ``LevelMapMarkPlacement``
+
+### Perspective
+
+- ``LevelMapPerspective``
+- ``SwiftUICore/View/levelMapPerspective(_:)``
+- ``SwiftUICore/View/levelMapStanding(anchor:castsShadow:)``
 
 ### Camera
 

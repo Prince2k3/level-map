@@ -17,6 +17,10 @@ struct AvatarPlacement: ViewModifier, Animatable {
     let alongOffset: CGFloat
     let mirrorX: CGFloat
     let mirrorY: CGFloat
+    /// How far across the scroll content the road's own coordinates start.
+    var crossOffset: CGFloat = 0
+    /// The tilted ground the avatar stands on, if any.
+    var plane: PlaneProjection? = nil
 
     nonisolated var animatableData: CGFloat {
         get { distance }
@@ -26,9 +30,11 @@ struct AvatarPlacement: ViewModifier, Animatable {
     func body(content: Content) -> some View {
         let point = road.sample(atDistance: distance).position
         let along = point.y + alongOffset
+        let across = point.x + crossOffset
         content
             .scaleEffect(x: mirrorX, y: mirrorY)
-            .position(axis == .vertical ? CGPoint(x: point.x, y: along) : CGPoint(x: along, y: point.x))
+            .modifier(StandOnPlane(plane: plane, flipY: mirrorY < 0, anchor: .center))
+            .position(axis == .vertical ? CGPoint(x: across, y: along) : CGPoint(x: along, y: across))
     }
 }
 

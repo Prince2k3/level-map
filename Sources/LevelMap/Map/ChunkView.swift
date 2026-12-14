@@ -33,6 +33,7 @@ struct ChunkFrame {
 /// the previous chunk wherever the road crosses the seam.
 struct ChunkView<Data: LevelMapDataSource, Node: View>: View {
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.levelMapPlane) private var plane
     let layout: ChunkLayout
     let chunk: ChunkLayout.Chunk
     let scene: ChunkScene
@@ -57,7 +58,12 @@ struct ChunkView<Data: LevelMapDataSource, Node: View>: View {
                     let placed = group.decorations[index]
                     DecorationView(decoration: theme.decorations[placed.kind], size: placed.size)
                         .scaleEffect(x: mirrorX, y: mirrorY)
+                        // Stands on its base on a tilted map.
+                        .modifier(StandOnPlane(plane: plane, flipY: mirrorY < 0, anchor: .bottom,
+                                               shadow: ContactShadow(width: 0.8)))
+                        .allowsHitTesting(false)
                         .position(frame.point(placed.position))
+                        .zIndex(depth(placed.position.y))
                 }
             }
 
@@ -76,8 +82,11 @@ struct ChunkView<Data: LevelMapDataSource, Node: View>: View {
                         .modifier(RotorEntry(isCurrent: state == .current, id: MapItemID.level(index),
                                              namespace: rotorNamespace))
                         .scaleEffect(x: mirrorX * markerScale, y: mirrorY * markerScale)
+                        .modifier(StandOnPlane(plane: plane, flipY: mirrorY < 0, anchor: .center,
+                                               shadow: ContactShadow(scale: markerScale)))
                         .id(entry.id)
                         .position(frame.point(sample.position))
+                        .zIndex(depth(sample.position.y) + 0.5)
                 }
             }
         }
@@ -86,6 +95,12 @@ struct ChunkView<Data: LevelMapDataSource, Node: View>: View {
 
     private var mirrorX: CGFloat { mirrored && frame.axis == .horizontal ? -1 : 1 }
     private var mirrorY: CGFloat { mirrored && frame.axis == .vertical ? -1 : 1 }
+
+    /// On a tilted map, nearer sprites are drawn over farther ones; flat, nodes cover scenery.
+    private func depth(_ y: CGFloat) -> Double {
+        guard plane != nil else { return 0 }
+        return Double(mirrored ? -y : y)
+    }
 }
 
 /// The ground under one chunk, with chapter fades, or the outline of its road.

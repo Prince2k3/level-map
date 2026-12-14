@@ -53,6 +53,8 @@ struct MapDemo: View {
     @State private var startsAtEnd = !ProcessInfo.processInfo.arguments.contains("-topDown")
     // `-horizontal` on launch starts the demo in horizontal mode (handy for UI checks).
     @State private var horizontal = ProcessInfo.processInfo.arguments.contains("-horizontal")
+    // `-perspective` on launch starts the demo tilted.
+    @State private var tilted = ProcessInfo.processInfo.arguments.contains("-perspective")
     // A simulated walk to the next level, as if each level were a place to reach on foot.
     // `-walk` on launch starts walking.
     @State private var walking = ProcessInfo.processInfo.arguments.contains("-walk")
@@ -79,6 +81,8 @@ struct MapDemo: View {
     private static let probing = ProcessInfo.processInfo.arguments.contains("-uitest")
     @State private var probe = AvatarProbe()
     @State private var position: LevelMapCameraPosition = .automatic
+    /// The friends the player has waved at, by tapping their marks.
+    @State private var waved: Set<String> = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -98,8 +102,9 @@ struct MapDemo: View {
             }
             // Room for the avatar, which stands above its level's node, at every edge of the map.
             .levelMapEdgeInset(sample.nodeSize / 2 + 46)
+            .levelMapPerspective(tilted ? .tilted(degrees: 45) : .flat)
             // Rebuild the map when its shape changes, so it reopens on the current level.
-            .id("\(sample)-\(startsAtEnd)-\(horizontal)")
+            .id("\(sample)-\(startsAtEnd)-\(horizontal)-\(tilted)")
         }
         .onChange(of: sample, initial: true) {
             current = Self.clamped(current, for: sample)
@@ -166,6 +171,20 @@ struct MapDemo: View {
                     .offset(y: -(sample.nodeSize / 2 + 22) * CGFloat(nodeNearness))
             }
         }
+        // Friends beside the road where they have got to, and chests on it between levels.
+        .levelMapMarks(FriendMark.near(current), at: \.level, placement: .outside(spacing: sample.nodeSize / 2 + 6)) { friend in
+            FriendBubble(friend: friend, hasWaved: waved.contains(friend.id)) {
+                waved.formSymmetricDifference([friend.id])
+            }
+        }
+        .levelMapMarks(ChestMark.near(current), at: \.level) { _ in
+            Image(systemName: "shippingbox.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(.brown)
+                .padding(6)
+                .background(.yellow, in: .circle)
+                .accessibilityHidden(true)
+        }
         .levelMapProgress(toNext: 1 - metresLeft / Self.legLength)
         .levelMapRecenterButton { recenter in
             Button("Back to you", systemImage: "location.fill", action: recenter)
@@ -208,6 +227,9 @@ struct MapDemo: View {
             HStack {
                 Toggle("Bottom-up", isOn: $startsAtEnd)
                 Toggle("Horizontal", isOn: $horizontal)
+                // Only vertical maps tilt.
+                Toggle("3D", isOn: $tilted)
+                    .disabled(horizontal)
             }
             HStack {
                 Button("Complete level") { current += 1; metresLeft = Self.legLength }
@@ -345,4 +367,52 @@ extension LevelMapTheme {
             .symbol("mountain.2.fill", color: Color(red: 0.62, green: 0.70, blue: 0.80), size: 34...50, weight: 1),
         ],
         decorationDensity: 0.6, seed: 3)
+}
+
+// MARK: - Marks
+
+/// A friend the player plays alongside, shown beside the road at the level they have reached.
+struct FriendMark: Identifiable {
+    let id: String
+    let level: Double
+    let color: Color
+
+    /// A few friends around `current`: one behind, two ahead.
+    static func near(_ current: Int) -> [FriendMark] {
+        [FriendMark(id: "Mia", level: Double(current - 2), color: .purple),
+         FriendMark(id: "Sam", level: Double(current + 1), color: .teal),
+         FriendMark(id: "Ola", level: Double(current + 3), color: .pink)]
+    }
+}
+
+/// A chest on the road, halfway between two levels.
+struct ChestMark: Identifiable {
+    let level: Double
+    var id: Double { level }
+
+    static func near(_ current: Int) -> [ChestMark] {
+        [ChestMark(level: Double(current) + 1.5), ChestMark(level: Double(current) + 4.5)]
+    }
+}
+
+/// A friend's initial in a bubble. Tapping it waves at them, and again takes the wave back.
+struct FriendBubble: View {
+    let friend: FriendMark
+    let hasWaved: Bool
+    let wave: () -> Void
+
+    var body: some View {
+        Button(action: wave) {
+            Text(hasWaved ? "👋" : String(friend.id.prefix(1)))
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 32, height: 32)
+                .background(friend.color, in: .circle)
+                .overlay(Circle().stroke(.white, lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(friend.id)
+        .accessibilityValue(hasWaved ? "Waved" : "")
+        .accessibilityIdentifier("friend-\(friend.id)")
+    }
 }

@@ -39,6 +39,7 @@ struct LessonsMap: View {
                 if let point = map.point(atLevel: Double(slot)) {
                     UnitBanner(unit: slot / Self.slotsPerUnit)
                         .frame(width: map.size.width - 32)
+                        .levelMapStanding(anchor: .center, castsShadow: false)
                         .position(x: map.size.width / 2, y: point.y)
                 }
             }

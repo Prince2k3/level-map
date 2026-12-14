@@ -49,6 +49,8 @@ struct TrailMap: View {
                 let side: CGFloat = placement.side == .trailing ? 1 : -1
                 TrailPennant(isComplete: current >= legEnd)
                     .scaleEffect(1 / map.zoom)
+                    // Stands upright on a tilted map, as the stops do.
+                    .levelMapStanding(anchor: .bottom)
                     .position(x: point.x + side * 46 / map.zoom, y: point.y - 22 / map.zoom)
             }
         }

@@ -46,6 +46,7 @@ more than level 5.
 - ``LevelPlacement``
 - ``LevelMapNodeContext``
 - ``LevelMapCameraPosition``
+- ``LevelMapPerspective``
 
 ### Routes
 

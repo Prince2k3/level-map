@@ -16,10 +16,12 @@ final class ChunkSceneCache {
     private let layout: ChunkLayout
     private let plan: ThemePlan
     private let crossSize: CGFloat
+    private let sceneryMargin: CGFloat
     private var scenes: [Key: ChunkScene] = [:]
 
-    init(layout: ChunkLayout, plan: ThemePlan, crossSize: CGFloat) {
+    init(layout: ChunkLayout, plan: ThemePlan, crossSize: CGFloat, sceneryMargin: CGFloat = 0) {
         self.layout = layout
+        self.sceneryMargin = sceneryMargin
         self.plan = plan
         self.crossSize = crossSize
     }
@@ -29,7 +31,7 @@ final class ChunkSceneCache {
         let key = Key(index: index, scenery: scenery)
         if let scene = scenes[key] { return scene }
         let scene = ChunkScene(layout: layout, chunk: layout.chunk(index), plan: plan, crossSize: crossSize,
-                               scenery: scenery)
+                               scenery: scenery, sceneryMargin: sceneryMargin)
         scenes[key] = scene
         return scene
     }

@@ -37,8 +37,10 @@ struct ChunkScene: Sendable {
     /// - Parameters:
     ///   - overlap: How far each chunk's road reaches into its neighbours, so no seam shows.
     ///   - scenery: Whether to scatter decorations (the ground layer has no use for them).
+    ///   - sceneryMargin: How far past each side of the map to scatter decorations too, for a
+    ///     tilted map whose far end shows more ground than its width.
     init(layout: ChunkLayout, chunk: ChunkLayout.Chunk, plan: ThemePlan, crossSize: CGFloat,
-         overlap: CGFloat = 1, scenery: Bool = true) {
+         overlap: CGFloat = 1, scenery: Bool = true, sceneryMargin: CGFloat = 0) {
         let first = chunk.levels.lowerBound
 
         // Road, split where chapters change.
@@ -80,7 +82,7 @@ struct ChunkScene: Sendable {
             guard !theme.decorations.isEmpty else { return nil }
             let top = max(span.startY - chunk.origin, 0)
             let bottom = index + 1 < zoneSpans.count ? zoneSpans[index + 1].startY - chunk.origin : chunk.extent
-            let area = CGRect(x: 0, y: top, width: crossSize, height: max(min(bottom, chunk.extent) - top, 0))
+            let area = CGRect(x: -sceneryMargin, y: top, width: crossSize + 2 * sceneryMargin, height: max(min(bottom, chunk.extent) - top, 0))
             let placed = Scenery.scatter(theme.decorations, density: theme.decorationDensity, in: area,
                                          avoiding: keepOutRoad, keepOut: theme.road.width / 2 + theme.roadClearance,
                                          seed: SeededRandom.seed(theme.seed, chunk.index, span.chapter))

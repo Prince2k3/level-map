@@ -36,6 +36,7 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
     @Environment(\.levelMapContentMargins) private var contentMargins
     @Environment(\.levelMapRecenterButton) private var recenterButton
     @Environment(\.levelMapMarks) private var marks
+    @Environment(\.levelMapPerspective) private var perspective
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var rotorNamespace
     /// Where the avatar stands. Lags `current` while the avatar walks; `nil` until the map appears.
@@ -59,6 +60,8 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
     /// The same as `sighting`, but kept as state for the recenter button, so only a map that
     /// shows one is redrawn when the avatar comes and goes.
     @State private var avatarInView = true
+    /// The tilted ground of the last update, for the camera to aim through.
+    @State private var planeBox = PlaneBox()
     /// Chunks added at a time when an endless map nears its end.
     private let pageSize = 6
 
@@ -118,7 +121,13 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
             ?? max(loadedChunks, layout.chunkIndex(containing: max(target, cameraLevel(in: layout))) + pageSize)
 
         let plan = ThemePlan(base: theme, chapters: chapters, transition: transition)
-        let scenes = ChunkSceneCache(layout: layout, plan: plan, crossSize: crossSize)
+        // A tilted map is drawn on a plane taller and wider than the map, leaning away from
+        // the screen. The scroll view is that plane, so chunks load out to the horizon.
+        let plane = axis == .vertical ? PlaneProjection(perspective, screen: size) : nil
+        planeBox.plane = plane
+        let scrollViewport = plane?.size.height ?? viewport
+        let sideMargin = plane?.sideMargin ?? 0
+        let scenes = ChunkSceneCache(layout: layout, plan: plan, crossSize: crossSize, sceneryMargin: sideMargin)
 
         return ScrollViewReader { reader in
             ScrollView(axis == .vertical ? .vertical : .horizontal) {
@@ -145,6 +154,10 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
                                     loadedChunks = chunkCount + pageSize
                                 }
                             }
+                            // Centred on the wider plane of a tilted map.
+                            .frame(width: plane?.size.width)
+                            // Tilted, nearer chunks are drawn over farther ones.
+                            .zIndex(plane == nil ? 0 : startsAtEnd ? -Double(index) : Double(index))
                     }
                 }
                 // A finite map is exactly as long as its road. Left to itself the lazy stack guesses
@@ -170,17 +183,24 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
                         }
                         let completed = completedDistance(in: layout)
                         ForEach(placed, id: \.index) { item in
-                            ChunkGround(scene: item.scene, plan: plan, frame: item.frame, part: .ground)
-                                .offset(x: item.rect.minX, y: item.rect.minY)
+                            // Across the whole plane, so the ground reaches the screen's edges.
+                            ChunkGround(scene: item.scene, plan: plan,
+                                        frame: ChunkFrame(axis: axis, crossSize: crossSize + 2 * sideMargin,
+                                                          extent: item.frame.extent),
+                                        part: .ground)
+                                .modifier(TiltOnPlane(plane: plane, flipY: startsAtEnd))
+                                .offset(x: item.rect.minX - sideMargin, y: item.rect.minY)
                         }
                         layerViews(.belowRoad, placed: placed.map { ($0.index, $0.rect) }, layout: layout)
                         ForEach(placed, id: \.index) { item in
                             ChunkGround(scene: item.scene, plan: plan, frame: item.frame, part: .outline)
+                                .modifier(TiltOnPlane(plane: plane, flipY: startsAtEnd))
                                 .offset(x: item.rect.minX, y: item.rect.minY)
                         }
                         ForEach(placed, id: \.index) { item in
                             ChunkRoad(scene: item.scene, plan: plan, frame: item.frame, completed: completed)
                                 .modifier(MapDefaultAnimation(animation: reduceMotion ? nil : unlockAnimation, value: current))
+                                .modifier(TiltOnPlane(plane: plane, flipY: startsAtEnd))
                                 .offset(x: item.rect.minX, y: item.rect.minY)
                         }
                         layerViews(.aboveRoad, placed: placed.map { ($0.index, $0.rect) }, layout: layout)
@@ -194,7 +214,7 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
                         Color.clear
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
-                            .onChange(of: scrollSnapshot(bounds: bounds, proxy: proxy, viewport: viewport), initial: true) { _, snapshot in
+                            .onChange(of: scrollSnapshot(bounds: bounds, proxy: proxy, viewport: scrollViewport), initial: true) { _, snapshot in
                                 scrollObservation.snapshot = snapshot
                             }
                         VisibilityReporter(isVisible: avatarIsVisible(bounds: bounds, proxy: proxy, layout: layout,
@@ -225,22 +245,27 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
                                     axis: axis, crossSize: crossSize,
                                     alongOffset: (axis == .vertical ? rect.minY : rect.minX) - layout.chunk(index).origin,
                                     mirrored: startsAtEnd))
+                                .offset(x: axis == .vertical ? rect.minX : 0)
                             }
                         }
                         .coordinateSpace(.named(LevelMapOverlayContext.coordinateSpace))
                     }
                 }
                 .environment(\.levelMapZoom, camera.zoom)
+                .environment(\.levelMapPlane, plane)
                 // Room past the ends for the content margins, so the map can scroll a level near
                 // either end clear of whatever covers that edge, as `contentMargins` lets a list do.
-                .padding(axis == .vertical ? .top : .leading, scrollPadding.start)
-                .padding(axis == .vertical ? .bottom : .trailing, scrollPadding.end)
+                .padding(axis == .vertical ? .top : .leading, scrollPadding(layout).start)
+                .padding(axis == .vertical ? .bottom : .trailing, scrollPadding(layout).end)
             }
             .scrollDisabled(follow != nil)
+            // Tilted, the ground at the far end is drawn narrower than the map, so it is drawn
+            // out past the scroll view's sides; the map's own frame clips it.
+            .scrollClipDisabled(plane != nil)
             .modifier(CameraUserInteraction(action: {
                 LevelMapCameraPosition.userDidScroll(cameraPosition, isFollowing: follow != nil)
             }, accessibilityScroll: { edge in
-                pageForAccessibility(edge, reader: reader, chunkCount: chunkCount, viewport: viewport)
+                pageForAccessibility(edge, reader: reader, chunkCount: chunkCount, viewport: scrollViewport)
             }))
             // The scroll view's own coordinates, unmirrored, for finding the avatar on screen.
             .coordinateSpace(.named(Self.viewportSpace))
@@ -248,6 +273,8 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
             // without shifting what is on screen. Nodes are mirrored back in `ChunkView`.
             .scaleEffect(x: startsAtEnd && axis == .horizontal ? -1 : 1,
                          y: startsAtEnd && axis == .vertical ? -1 : 1)
+            // A tilted map leans the whole scroll view away from the screen.
+            .modifier(PlaneTilt(plane: plane, mapSize: size, safeArea: safeArea))
             // Following the avatar magnifies the map around it. This sits outside the scroll
             // view so it never changes what the scroll view lays out or where it scrolls.
             .scaleEffect(camera.zoom, anchor: UnitPoint(x: camera.focus.x / max(size.width, 1),
@@ -457,7 +484,9 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
                 .scaleEffect(markerScale)
                 .modifier(AvatarPlacement(distance: distance, road: layout.road, axis: axis, alongOffset: offset,
                                           mirrorX: startsAtEnd && axis == .horizontal ? -1 : 1,
-                                          mirrorY: startsAtEnd && axis == .vertical ? -1 : 1))
+                                          mirrorY: startsAtEnd && axis == .vertical ? -1 : 1,
+                                          crossOffset: axis == .vertical ? rect.minX : rect.minY,
+                                          plane: planeBox.plane))
                 .accessibilityHidden(true)
                 .allowsHitTesting(false)
         }
@@ -470,7 +499,9 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
         let matching = layers.filter { $0.placement == placement }
         if !matching.isEmpty, let (geometry, origin) = layerGeometry(placed: placed, layout: layout) {
             ForEach(matching.indices, id: \.self) { index in
-                upright(matching[index].make(geometry), geometry: geometry, origin: origin)
+                // Layers under the nodes are part of the ground, and lie on it as the road does.
+                upright(matching[index].make(geometry), geometry: geometry, origin: origin,
+                        liesOnGround: placement != .aboveNodes)
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -492,6 +523,10 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
                            let side = geometry.placement(ofLevel: mark.position) {
                             mark.view
                                 .scaleEffect(scale)
+                                // A layer is mirrored back the right way up, so its views never
+                                // run up the plane.
+                                .modifier(StandOnPlane(plane: planeBox.plane, flipY: false, anchor: .center,
+                                                       shadow: ContactShadow(scale: scale)))
                                 .layoutValue(key: MarkSpotKey.self,
                                              value: MarkSpot(point: point, direction: placement.direction(at: side),
                                                              spacing: placement.spacing))
@@ -523,13 +558,16 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
     }
 
     /// Sizes `content` to a layer and stands it the right way up over the chunks it covers.
-    private func upright(_ content: some View, geometry: LevelMapGeometry, origin: CGPoint) -> some View {
+    /// On a tilted map, a layer that `liesOnGround` is tilted onto it with the road.
+    private func upright(_ content: some View, geometry: LevelMapGeometry, origin: CGPoint,
+                         liesOnGround: Bool = false) -> some View {
         content
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
             // Bottom-up maps are mirrored as a whole; the layer is mirrored back so its content
             // stands the right way up. LevelMapGeometry flips its points to match.
             .scaleEffect(x: startsAtEnd && axis == .horizontal ? -1 : 1,
                          y: startsAtEnd && axis == .vertical ? -1 : 1)
+            .modifier(TiltOnPlane(plane: liesOnGround ? planeBox.plane : nil, flipY: startsAtEnd))
             .offset(x: origin.x, y: origin.y)
     }
 
@@ -552,8 +590,16 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
 
     /// The content margins along the scroll axis in the scroll view's own coordinates, which a
     /// mirrored map runs from the far end of the screen.
-    private var scrollPadding: (start: CGFloat, end: CGFloat) {
-        let (start, end) = marginsAlong
+    private func scrollPadding(_ layout: ChunkLayout) -> (start: CGFloat, end: CGFloat) {
+        var (start, end) = marginsAlong
+        // A tilted map's scroll view is the plane, which reaches far past the top of the screen.
+        // The margins are as much of the plane as is drawn over them, so either end of the map
+        // can still come onto the screen. Far off, the ground is drawn flatter than what stands
+        // on it, so the far end leaves the room the first level has, drawn upright at its depth.
+        if axis == .vertical, let plane = planeBox.plane {
+            start = plane.farMargin(screenMargin: start, room: layout.road.context.edgeInset)
+            end = max(plane.size.height - plane.planeY(forScreenY: plane.screenHeight - end), 0)
+        }
         return startsAtEnd ? (end, start) : (start, end)
     }
 
@@ -574,9 +620,16 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
         let along = layout.road.sample(atDistance: distance).position.y + offset
             + (axis == .vertical ? frame.minY : frame.minX)
         // The scroll view's own coordinates are unmirrored; the margins are on screen.
-        let onScreen = startsAtEnd ? viewport - along : along
+        var onScreen = startsAtEnd ? viewport - along : along
+        // Far off on a tilted map the avatar is drawn smaller, and so is the room it needs.
+        var depth: CGFloat = 1
+        if let plane = planeBox.plane {
+            let planeY = startsAtEnd ? plane.size.height - along : along
+            onScreen = plane.screenY(forPlaneY: planeY)
+            depth = plane.depthScale(atY: planeY)
+        }
         let (start, end) = marginsAlong
-        let margin = min(40, max(viewport - start - end, 0) / 4)
+        let margin = min(40 * depth, max(viewport - start - end, 0) / 4)
         return onScreen >= start + margin && onScreen <= viewport - end - margin
     }
 
@@ -589,19 +642,28 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
         let viewport = axis == .vertical ? size.height : size.width
         let anchor = CGPoint(x: follow.anchor.x * size.width, y: follow.anchor.y * size.height)
         let screenTarget = axis == .vertical ? anchor.y : anchor.x
-        let contentTarget = startsAtEnd ? viewport - screenTarget : screenTarget
+        // On a tilted map, the scroll view is the plane, and the target is the point of the
+        // plane drawn there.
+        let plane = planeBox.plane
+        let scrollViewport = plane?.size.height ?? viewport
+        let planeTarget = plane?.planeY(forScreenY: screenTarget) ?? screenTarget
+        let contentTarget = startsAtEnd ? scrollViewport - planeTarget : planeTarget
 
         // Where the avatar will be once scrolled: the scroll view stops at its ends.
         let point = layout.road.sample(atDistance: distance).position
-        let padding = scrollPadding
+        let padding = scrollPadding(layout)
         let position = layout.contentPosition(ofRouteY: point.y) + padding.start
         var offset = max(position - contentTarget, 0)
         if let extent = layout.contentExtent.map({ $0 + padding.start + padding.end }) {
-            offset = min(offset, max(extent - viewport, 0))
+            offset = min(offset, max(extent - scrollViewport, 0))
         }
         var along = position - offset
-        if startsAtEnd { along = viewport - along }
-        let avatar = axis == .vertical ? CGPoint(x: point.x, y: along) : CGPoint(x: along, y: point.x)
+        if startsAtEnd { along = scrollViewport - along }
+        let avatar = if let plane {
+            plane.screenPoint(fromPlane: CGPoint(x: point.x + plane.sideMargin, y: along))
+        } else {
+            axis == .vertical ? CGPoint(x: point.x, y: along) : CGPoint(x: along, y: point.x)
+        }
 
         // Keep the magnified view inside the map, so its edges never show.
         func clamp(_ value: CGFloat, anchor: CGFloat, length: CGFloat) -> CGFloat {
@@ -612,7 +674,7 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
                             y: clamp(avatar.y, anchor: anchor.y, length: size.height))
 
         let (chunk, unit) = layout.scrollAnchor(forDistance: distance, nearLevel: level,
-                                                target: contentTarget, viewport: viewport)
+                                                target: contentTarget, viewport: scrollViewport)
         let move = {
             reader.scrollTo(MapItemID.chunk(chunk), anchor: axis == .vertical ? UnitPoint(x: 0.5, y: unit)
                                                                                : UnitPoint(x: unit, y: 0.5))
@@ -663,9 +725,14 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
         let (start, end) = marginsAlong
         let screenTarget = screenAnchor.map { viewport * $0 }
             ?? (start + max(viewport - start - end, 0) / 2)
-        let target = startsAtEnd ? viewport - screenTarget : screenTarget
+        // On a tilted map, the scroll view is the plane, and the target is the point of the
+        // plane drawn there.
+        let plane = planeBox.plane
+        let scrollViewport = plane?.size.height ?? viewport
+        let planeTarget = plane?.planeY(forScreenY: screenTarget) ?? screenTarget
+        let target = startsAtEnd ? scrollViewport - planeTarget : planeTarget
         let (chunk, anchor) = layout.scrollAnchor(forDistance: distance, nearLevel: level,
-                                                  target: target, viewport: viewport)
+                                                  target: target, viewport: scrollViewport)
         let point = axis == .vertical ? UnitPoint(x: 0.5, y: anchor) : UnitPoint(x: anchor, y: 0.5)
         withTransaction(animationContext.resolved(fallback: animation, reduceMotion: reduceMotion)) {
             reader.scrollTo(MapItemID.chunk(chunk), anchor: point)
@@ -730,6 +797,11 @@ private struct FollowCamera: Equatable {
         self.focus = focus
         self.anchor = anchor
     }
+}
+
+/// The tilted ground of the map's last update. A class, so updating it doesn't redraw the map.
+final class PlaneBox {
+    var plane: PlaneProjection?
 }
 
 /// Reports changes in whether the avatar is on screen, and its first value.
