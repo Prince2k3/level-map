@@ -149,27 +149,8 @@ struct ChunkGround: View {
     }
 
     private func layerView(_ layer: ChunkScene.GroundLayer) -> some View {
-        let background = plan.theme(forChapter: layer.chapter).background
-        return ZStack(alignment: .topLeading) {
-            background.view(axis: frame.axis)
-            if case let .terrain(style) = background, let contours = layer.contours, !contours.isEmpty {
-                contourPath(contours.minor)
-                    .stroke(style.lineColor, style: StrokeStyle(lineWidth: style.lineWidth, lineCap: .round, lineJoin: .round))
-                contourPath(contours.major)
-                    .stroke(style.lineColor, style: StrokeStyle(lineWidth: style.majorLineWidth, lineCap: .round, lineJoin: .round))
-            }
-        }
-    }
-
-    private func contourPath(_ segments: [CGPoint]) -> Path {
-        Path { path in
-            var index = 0
-            while index + 1 < segments.count {
-                path.move(to: frame.point(CGPoint(x: segments[index].x + sideMargin, y: segments[index].y)))
-                path.addLine(to: frame.point(CGPoint(x: segments[index + 1].x + sideMargin, y: segments[index + 1].y)))
-                index += 2
-            }
-        }
+        GroundFill(background: plan.theme(forChapter: layer.chapter).background, contours: layer.contours,
+                   frame: frame, sideMargin: sideMargin)
     }
 
     private var outline: some View {
@@ -184,6 +165,39 @@ struct ChunkGround: View {
                                                             dashPhase: piece.distances.lowerBound))
                 }
             }
+    }
+}
+
+/// One stretch of ground: its colour, and the contour lines of a ``MapBackground/terrain(_:)`` ground.
+struct GroundFill: View {
+    let background: MapBackground
+    let contours: Contours?
+    let frame: ChunkFrame
+    /// How far the ground reaches past each side of the map, on a tilted map's wider plane.
+    var sideMargin: CGFloat = 0
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            background.view(axis: frame.axis)
+            if case let .terrain(style) = background, let contours, !contours.isEmpty {
+                contourPath(contours.minor)
+                    .stroke(style.lineColor, style: StrokeStyle(lineWidth: style.lineWidth, lineCap: .round, lineJoin: .round))
+                contourPath(contours.major)
+                    .stroke(style.lineColor, style: StrokeStyle(lineWidth: style.majorLineWidth, lineCap: .round, lineJoin: .round))
+            }
+        }
+        .frame(width: frame.width, height: frame.height, alignment: .topLeading)
+    }
+
+    private func contourPath(_ segments: [CGPoint]) -> Path {
+        Path { path in
+            var index = 0
+            while index + 1 < segments.count {
+                path.move(to: frame.point(CGPoint(x: segments[index].x + sideMargin, y: segments[index].y)))
+                path.addLine(to: frame.point(CGPoint(x: segments[index + 1].x + sideMargin, y: segments[index + 1].y)))
+                index += 2
+            }
+        }
     }
 }
 

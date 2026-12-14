@@ -129,7 +129,10 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
         planeBox.plane = plane
         let scrollViewport = plane?.size.height ?? viewport
         let sideMargin = plane?.sideMargin ?? 0
-        let scenes = ChunkSceneCache(layout: layout, plan: plan, crossSize: crossSize, sceneryMargin: sideMargin)
+        // The ground carries on into the room left past each end for the content margins.
+        let padding = scrollPadding(layout)
+        let scenes = ChunkSceneCache(layout: layout, plan: plan, crossSize: crossSize, sceneryMargin: sideMargin,
+                                     groundBefore: padding.start, groundAfter: padding.end)
 
         return ScrollViewReader { reader in
             ScrollView(axis == .vertical ? .vertical : .horizontal) {
@@ -192,6 +195,17 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
                                         part: .ground, sideMargin: sideMargin)
                                 .modifier(TiltOnPlane(plane: plane, flipY: startsAtEnd))
                                 .offset(x: item.rect.minX - sideMargin, y: item.rect.minY)
+                            // Past the end of the road, in the room for the content margins.
+                            ForEach(item.scene.ends, id: \.start) { end in
+                                GroundFill(background: plan.theme(forChapter: end.chapter).background,
+                                           contours: end.contours,
+                                           frame: ChunkFrame(axis: axis, crossSize: crossSize + 2 * sideMargin,
+                                                             extent: end.extent),
+                                           sideMargin: sideMargin)
+                                    .modifier(TiltOnPlane(plane: plane, flipY: startsAtEnd))
+                                    .offset(x: item.rect.minX - sideMargin + (axis == .horizontal ? end.start : 0),
+                                            y: item.rect.minY + (axis == .vertical ? end.start : 0))
+                            }
                         }
                         layerViews(.belowRoad, placed: placed.map { ($0.index, $0.rect) }, layout: layout)
                         ForEach(placed, id: \.index) { item in

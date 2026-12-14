@@ -109,6 +109,44 @@ struct ChunkSceneTests {
         }
     }
 
+    /// Ground past the ends of the road fills the room left for the content margins, without
+    /// moving anything the chunk already had.
+    @Test func groundCarriesOnPastTheEnds() {
+        let layout = layout(data: 40)
+        let plan = ThemePlan(base: Self.theme(0))
+        let chunk = layout.chunk(0)
+        let plain = ChunkScene(layout: layout, chunk: chunk, plan: plan, crossSize: 390)
+        let extended = ChunkScene(layout: layout, chunk: chunk, plan: plan, crossSize: 390,
+                                  groundBefore: 160, groundAfter: 300)
+        #expect(plain.ends.isEmpty)
+        #expect(extended.ends.map(\.start) == [-160, chunk.extent])
+        #expect(extended.ends.map(\.extent) == [160, 300])
+        #expect(extended.ground == plain.ground)
+
+        let decorations = extended.decorations.flatMap(\.decorations)
+        let own = plain.decorations.flatMap(\.decorations)
+        #expect(Array(decorations.prefix(own.count)) == own)
+        let before = decorations.filter { $0.position.y < 0 }
+        let after = decorations.filter { $0.position.y > chunk.extent }
+        #expect(!before.isEmpty)
+        #expect(!after.isEmpty)
+        #expect(before.allSatisfy { $0.position.y >= -160 })
+        #expect(after.allSatisfy { $0.position.y <= chunk.extent + 300 })
+    }
+
+    @Test @MainActor func onlyTheEndChunksReachPastTheRoad() {
+        let finite = ChunkSceneCache(layout: layout(data: 40), plan: ThemePlan(base: Self.theme(0)), crossSize: 390,
+                                     groundBefore: 100, groundAfter: 200)
+        #expect(finite.scene(forChunk: 0, scenery: true).ends.map(\.extent) == [100])
+        #expect(finite.scene(forChunk: 1, scenery: true).ends.isEmpty)
+        #expect(finite.scene(forChunk: 3, scenery: true).ends.map(\.extent) == [200])
+
+        let endless = ChunkSceneCache(layout: layout(), plan: ThemePlan(base: Self.theme(0)), crossSize: 390,
+                                      groundBefore: 100, groundAfter: 200)
+        #expect(endless.scene(forChunk: 0, scenery: true).ends.map(\.extent) == [100])
+        #expect(endless.scene(forChunk: 400, scenery: true).ends.isEmpty)
+    }
+
     @Test func oneThemeMeansOnePieceAndOneGround() {
         let layout = layout()
         let scene = ChunkScene(layout: layout, chunk: layout.chunk(4), plan: ThemePlan(base: Self.theme(0)), crossSize: 390)

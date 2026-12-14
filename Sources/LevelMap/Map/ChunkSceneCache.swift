@@ -17,11 +17,19 @@ final class ChunkSceneCache {
     private let plan: ThemePlan
     private let crossSize: CGFloat
     private let sceneryMargin: CGFloat
+    private let groundBefore: CGFloat
+    private let groundAfter: CGFloat
     private var scenes: [Key: ChunkScene] = [:]
 
-    init(layout: ChunkLayout, plan: ThemePlan, crossSize: CGFloat, sceneryMargin: CGFloat = 0) {
+    /// - Parameters:
+    ///   - groundBefore: How much ground the first chunk adds before the start of the road.
+    ///   - groundAfter: How much ground the last chunk of a finite map adds after the end of the road.
+    init(layout: ChunkLayout, plan: ThemePlan, crossSize: CGFloat, sceneryMargin: CGFloat = 0,
+         groundBefore: CGFloat = 0, groundAfter: CGFloat = 0) {
         self.layout = layout
         self.sceneryMargin = sceneryMargin
+        self.groundBefore = groundBefore
+        self.groundAfter = groundAfter
         self.plan = plan
         self.crossSize = crossSize
     }
@@ -32,7 +40,9 @@ final class ChunkSceneCache {
         if let scene = scenes[key] { return scene }
         // The scene without scenery is the one the ground is drawn from.
         let scene = ChunkScene(layout: layout, chunk: layout.chunk(index), plan: plan, crossSize: crossSize,
-                               scenery: scenery, terrain: !scenery, sceneryMargin: sceneryMargin)
+                               scenery: scenery, terrain: !scenery, sceneryMargin: sceneryMargin,
+                               groundBefore: index == 0 ? groundBefore : 0,
+                               groundAfter: index == (layout.chunkCount ?? 0) - 1 ? groundAfter : 0)
         scenes[key] = scene
         return scene
     }

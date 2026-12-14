@@ -32,9 +32,21 @@ struct ChunkScene: Sendable {
         let decorations: [PlacedDecoration]
     }
 
+    /// Ground past an end of the road, in the content margins beyond the first or last chunk, so
+    /// the outdoors carries on behind whatever covers that end of the map.
+    struct EndGround: Sendable, Equatable {
+        let chapter: Int
+        /// Where it begins along the scroll axis, relative to the chunk's origin.
+        let start: CGFloat
+        let extent: CGFloat
+        /// The contour lines of a ``MapBackground/terrain(_:)`` ground, relative to `start`.
+        var contours: Contours? = nil
+    }
+
     let road: [RoadPiece]
     let ground: [GroundLayer]
     let decorations: [DecorationGroup]
+    let ends: [EndGround]
 
     /// - Parameters:
     ///   - overlap: How far each chunk's road reaches into its neighbours, so no seam shows.
@@ -43,8 +55,11 @@ struct ChunkScene: Sendable {
     ///     draws them).
     ///   - sceneryMargin: How far past each side of the map to scatter decorations and trace
     ///     terrain too, for a tilted map whose far end shows more ground than its width.
+    ///   - groundBefore: How much ground to add before the chunk's start, past the start of the road.
+    ///   - groundAfter: How much ground to add after the chunk's end, past the end of the road.
     init(layout: ChunkLayout, chunk: ChunkLayout.Chunk, plan: ThemePlan, crossSize: CGFloat,
-         overlap: CGFloat = 1, scenery: Bool = true, terrain: Bool = false, sceneryMargin: CGFloat = 0) {
+         overlap: CGFloat = 1, scenery: Bool = true, terrain: Bool = false, sceneryMargin: CGFloat = 0,
+         groundBefore: CGFloat = 0, groundAfter: CGFloat = 0) {
         let first = chunk.levels.lowerBound
 
         // Road, split where chapters change.
@@ -76,21 +91,40 @@ struct ChunkScene: Sendable {
             return points
         }
 
-        ground = groundSpans.enumerated().map { index, span in
+        func contours(chapter: Int, start: CGFloat, extent: CGFloat) -> Contours? {
+            guard terrain, case let .terrain(style) = plan.theme(forChapter: chapter).background else { return nil }
+            let road = plan.theme(forChapter: chapter).road
+            let edge = road.width / 2 + (road.outline == nil ? 0 : road.outlineWidth)
+            return ContourTracer.contours(
+                field: TerrainField(style), majorEvery: style.majorEvery,
+                across: -sceneryMargin...(crossSize + sceneryMargin),
+                origin: chunk.origin + start, extent: extent,
+                road: start == 0 ? roadNearby() : roadNearby().map { CGPoint(x: $0.x, y: $0.y - start) },
+                level: edge + 8, flattening: style.roadFlattening)
+        }
+
+        let layers = groundSpans.enumerated().map { index, span in
             let center = span.startY - chunk.origin
             var layer = GroundLayer(chapter: span.chapter, fade: index == 0 ? nil : (center - half)...(center + half))
-            let theme = plan.theme(forChapter: span.chapter)
-            if terrain, case let .terrain(style) = theme.background {
-                let road = theme.road
-                let edge = road.width / 2 + (road.outline == nil ? 0 : road.outlineWidth)
-                layer.contours = ContourTracer.contours(
-                    field: TerrainField(style), majorEvery: style.majorEvery,
-                    across: -sceneryMargin...(crossSize + sceneryMargin),
-                    origin: chunk.origin, extent: chunk.extent, road: roadNearby(),
-                    level: edge + 8, flattening: style.roadFlattening)
-            }
+            layer.contours = contours(chapter: span.chapter, start: 0, extent: chunk.extent)
             return layer
         }
+        ground = layers
+
+        // Past the ends the chapter at that end of the chunk carries on.
+        var reaches: [EndGround] = []
+        if groundBefore > 0 {
+            reaches.append(EndGround(chapter: layers.first?.chapter ?? 0, start: -groundBefore, extent: groundBefore))
+        }
+        if groundAfter > 0 {
+            reaches.append(EndGround(chapter: layers.last?.chapter ?? 0, start: chunk.extent, extent: groundAfter))
+        }
+        let endGround = reaches.map { end in
+            var end = end
+            end.contours = contours(chapter: end.chapter, start: end.start, extent: end.extent)
+            return end
+        }
+        ends = endGround
 
         guard scenery else {
             decorations = []
@@ -112,5 +146,32 @@ struct ChunkScene: Sendable {
                                          seed: SeededRandom.seed(theme.seed, chunk.index, span.chapter))
             return DecorationGroup(chapter: span.chapter, decorations: placed)
         }
+        .merging(endGround.enumerated().compactMap { index, end in
+            let theme = plan.theme(forChapter: end.chapter)
+            guard !theme.decorations.isEmpty else { return nil }
+            let area = CGRect(x: -sceneryMargin, y: end.start, width: crossSize + 2 * sceneryMargin, height: end.extent)
+            // Seeded apart from the chunk's own scatter, which stays as it was without the ends.
+            let placed = Scenery.scatter(theme.decorations, density: theme.decorationDensity, in: area,
+                                         avoiding: keepOutRoad, keepOut: theme.road.width / 2 + theme.roadClearance,
+                                         seed: SeededRandom.seed(theme.seed, chunk.index, end.chapter, -1 - index))
+            return DecorationGroup(chapter: end.chapter, decorations: placed)
+        })
+    }
+}
+
+private extension [ChunkScene.DecorationGroup] {
+    /// Adds each group's decorations to the group of the same chapter, as views tell groups apart
+    /// by chapter.
+    func merging(_ others: [ChunkScene.DecorationGroup]) -> [ChunkScene.DecorationGroup] {
+        var groups = self
+        for other in others {
+            if let index = groups.firstIndex(where: { $0.chapter == other.chapter }) {
+                groups[index] = ChunkScene.DecorationGroup(chapter: other.chapter,
+                                                           decorations: groups[index].decorations + other.decorations)
+            } else {
+                groups.append(other)
+            }
+        }
+        return groups
     }
 }

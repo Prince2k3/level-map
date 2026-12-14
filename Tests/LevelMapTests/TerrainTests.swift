@@ -81,6 +81,25 @@ import Testing
         #expect(sprites.ground.allSatisfy { $0.contours == nil })
     }
 
+    /// Lines past the start of the road join the chunk's own lines where they meet.
+    @Test func endGroundLinesMeetTheChunk() {
+        let layout = ChunkLayout(road: LevelRoute.serpentine().resolved(width: 390, spacing: 110),
+                                 dataCount: 40, chunkSize: 10)
+        let plan = ThemePlan(base: LevelMapTheme(background: .terrain(style)), chapters: nil, transition: .cut)
+        let scene = ChunkScene(layout: layout, chunk: layout.chunk(0), plan: plan, crossSize: 390,
+                               scenery: false, terrain: true, groundBefore: 400)
+        let end = try! #require(scene.ends.first?.contours)
+        let ground = try! #require(scene.ground.first?.contours)
+        #expect(!end.isEmpty)
+        let leaving = ends(of: end, atY: 400)
+        let entering = ends(of: ground, atY: 0)
+        #expect(!leaving.isEmpty)
+        #expect(leaving.count == entering.count)
+        for (a, b) in zip(leaving, entering) {
+            #expect(abs(a - b) < 0.01)
+        }
+    }
+
     @Test func otherGroundsTraceNothing() {
         let layout = ChunkLayout(road: LevelRoute.serpentine().resolved(width: 390, spacing: 110),
                                  dataCount: 40, chunkSize: 10)
