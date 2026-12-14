@@ -106,3 +106,61 @@ import Testing
         #expect(right >= screen.width - 0.5)
     }
 }
+
+@Suite struct DistanceFadeTests {
+    let screen = CGSize(width: 390, height: 700)
+
+    @Test func nearbySpritesAreDrawnWhole() throws {
+        let plane = try #require(PlaneProjection(.tilted(degrees: 50, horizon: .atDistance(2)), screen: screen))
+        #expect(plane.distanceFade(atY: plane.size.height - 10) == 1)
+    }
+
+    @Test func spritesFadeTowardTheHorizonAndVanishPastIt() throws {
+        let plane = try #require(PlaneProjection(.tilted(degrees: 50, horizon: .atDistance(2)), screen: screen))
+        let farther = plane.distanceFade(atY: 40), nearer = plane.distanceFade(atY: 200)
+        #expect(farther < nearer)
+        #expect(nearer < 1)
+        #expect(plane.distanceFade(atY: 0) == 0)
+        #expect(plane.distanceFade(atY: -5) == 0)
+    }
+
+    @Test func withoutHazeNothingFades() throws {
+        let plane = try #require(PlaneProjection(.tilted(degrees: 45, haze: 0), screen: screen))
+        #expect(plane.hazeStops.isEmpty)
+        #expect(plane.distanceFade(atY: 0) == 1)
+    }
+
+    @Test func withoutAHorizonTheHazeStartsAboveTheSafeArea() throws {
+        var plane = try #require(PlaneProjection(.tilted(degrees: 45), screen: screen))
+        plane.safeAreaTop = 59
+        #expect(plane.hazeBand.top == -59)
+        #expect(plane.hazeBand.height == screen.height + 59)
+        #expect(plane.hazeOpacity(atScreenY: -59) == plane.haze)
+        #expect(plane.hazeOpacity(atScreenY: screen.height) == 0)
+        #expect(plane.groundCutY == -.infinity)
+    }
+
+    @Test func theGroundIsCutJustBelowTheHorizon() throws {
+        let plane = try #require(PlaneProjection(.tilted(degrees: 50, horizon: .atDistance(2)), screen: screen))
+        #expect(plane.groundCutY > 0)
+        #expect(abs(plane.screenY(forPlaneY: plane.groundCutY) - (plane.horizonY + 1)) < 0.01)
+        // The haze is solid there, so the ground's edge never shows.
+        #expect(plane.hazeOpacity(atScreenY: plane.horizonY) == 1)
+    }
+
+    @Test func theNearSideKeepsWhatIsBelowTheCut() {
+        let frame = CGRect(x: 0, y: 100, width: 200, height: 400)
+        let size = CGSize(width: 100, height: 200)
+        // Cut 100 points into the frame: half of it, in its own points.
+        #expect(PlaneProjection.nearSide(of: frame, size: size, flipY: false, cut: 200)
+                == .init(minY: 50, height: 150))
+        // Mirrored, the near side is at the top of its own coordinates.
+        #expect(PlaneProjection.nearSide(of: frame, size: size, flipY: true, cut: 200)
+                == .init(minY: 0, height: 150))
+        // A frame wholly past or before the cut.
+        #expect(PlaneProjection.nearSide(of: frame, size: size, flipY: false, cut: 0)
+                == .init(minY: 0, height: 200))
+        #expect(PlaneProjection.nearSide(of: frame, size: size, flipY: false, cut: 900)
+                == .init(minY: 200, height: 0))
+    }
+}

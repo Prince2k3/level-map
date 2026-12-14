@@ -124,7 +124,8 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
         let plan = ThemePlan(base: theme, chapters: chapters, transition: transition)
         // A tilted map is drawn on a plane taller and wider than the map, leaning away from
         // the screen. The scroll view is that plane, so chunks load out to the horizon.
-        let plane = axis == .vertical ? PlaneProjection(perspective, screen: size) : nil
+        var plane = axis == .vertical ? PlaneProjection(perspective, screen: size) : nil
+        plane?.safeAreaTop = safeArea.top
         planeBox.plane = plane
         let scrollViewport = plane?.size.height ?? viewport
         let sideMargin = plane?.sideMargin ?? 0
@@ -205,6 +206,10 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
                                 .offset(x: item.rect.minX, y: item.rect.minY)
                         }
                         layerViews(.aboveRoad, placed: placed.map { ($0.index, $0.rect) }, layout: layout)
+                        // Over the ground, under what stands on it.
+                        if let plane, !plane.hazeStops.isEmpty {
+                            PlaneHaze(plane: plane, flipY: startsAtEnd)
+                        }
                     }
                     .accessibilityHidden(true)
                 }

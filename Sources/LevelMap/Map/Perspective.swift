@@ -266,6 +266,58 @@ struct PlaneProjection: Equatable, Sendable {
         return max(project(CGPoint(x: x, y: y + 0.5)).y - project(CGPoint(x: x, y: y - 0.5)).y, 0)
     }
 
+    /// Whether the map ends at a horizon with the sky above it, rather than running off the top.
+    var hasHorizon: Bool { horizonY > 0 }
+
+    /// Whether something standing at plane `y` is past the far edge of the ground, where it
+    /// would stand in the sky.
+    func isPastHorizon(_ y: CGFloat) -> Bool { hasHorizon && y < 0 }
+
+    /// How far the haze reaches above the map when no horizon shows: the safe area the map
+    /// draws under.
+    var safeAreaTop: CGFloat = 0
+
+    /// The band of the map the haze covers, top to bottom in the map's frame: from the horizon,
+    /// or from the top of the screen when the ground reaches past it.
+    var hazeBand: (top: CGFloat, height: CGFloat) {
+        let top = hasHorizon ? horizonY : -safeAreaTop
+        return (top, max(screenHeight - top, 0))
+    }
+
+    /// The haze's opacity down its band. Thickest where the ground ends; at a horizon it is solid
+    /// on the line itself, so the ground dissolves into a sky whose lowest colour matches it.
+    var hazeStops: [(location: CGFloat, opacity: Double)] {
+        guard haze > 0 else { return [] }
+        return hasHorizon ? [(0, 1), (0.1, haze), (0.45, 0)] : [(0, haze), (0.45, 0)]
+    }
+
+    /// How thick the haze is at `y` in the map's frame.
+    func hazeOpacity(atScreenY y: CGFloat) -> Double {
+        let stops = hazeStops
+        let band = hazeBand
+        guard let first = stops.first, let last = stops.last, band.height > 0 else { return 0 }
+        let t = (y - band.top) / band.height
+        if t <= first.location { return first.opacity }
+        for (from, to) in zip(stops, stops.dropFirst()) where t <= to.location {
+            let f = Double((t - from.location) / (to.location - from.location))
+            return from.opacity + (to.opacity - from.opacity) * f
+        }
+        return last.opacity
+    }
+
+    /// How opaque something standing at plane `y` is drawn. What stands on the ground is drawn
+    /// over the haze rather than under it, and fades with distance instead: as much as the haze
+    /// covers the ground it stands on, so it is gone where the ground meets the sky.
+    func distanceFade(atY y: CGFloat) -> Double {
+        if isPastHorizon(y) { return 0 }
+        return 1 - hazeOpacity(atScreenY: screenY(forPlaneY: y))
+    }
+
+    /// Where on the plane the ground is cut off when a horizon shows: a point below the line on
+    /// screen, under the haze, which is solid there, so the ground's soft edge never shows
+    /// against the sky.
+    var groundCutY: CGFloat { hasHorizon ? max(planeY(forScreenY: horizonY + 1), 0) : -.infinity }
+
     /// Where a point of the plane is drawn, in the map's frame.
     func screenPoint(fromPlane point: CGPoint) -> CGPoint {
         let drawn = project(point)
@@ -359,7 +411,8 @@ struct PlaneProjection: Equatable, Sendable {
         guard size.width > 0, size.height > 0, frame.width > 0, frame.height > 0,
               frame.minY.isFinite, frame.maxY.isFinite else { return ProjectionTransform() }
         let foot = CGPoint(x: frame.minX + anchor.x * frame.width, y: frame.minY + anchor.y * frame.height)
-        guard eyeDistance + (self.size.height - foot.y) * sine > eyeDistance / 4 else { return Self.hidden }
+        guard eyeDistance + (self.size.height - foot.y) * sine > eyeDistance / 4,
+              !isPastHorizon(foot.y) else { return Self.hidden }
         let scale = depthScale(atY: foot.y)
         let drawn = project(foot)
         var upright = ProjectionTransform()
@@ -385,7 +438,8 @@ struct PlaneProjection: Equatable, Sendable {
         guard size.width > 0, size.height > 0, frame.width > 0, frame.height > 0,
               frame.minY.isFinite, frame.maxY.isFinite else { return ProjectionTransform() }
         let foot = CGPoint(x: frame.minX + anchor.x * frame.width, y: frame.minY + anchor.y * frame.height)
-        guard eyeDistance + (self.size.height - foot.y) * sine > eyeDistance / 4 else { return Self.hidden }
+        guard eyeDistance + (self.size.height - foot.y) * sine > eyeDistance / 4,
+              !isPastHorizon(foot.y) else { return Self.hidden }
         let scale = depthScale(atY: foot.y)
         let height = groundHeightScale(atY: foot.y)
         let drawn = project(foot)
@@ -399,6 +453,35 @@ struct PlaneProjection: Equatable, Sendable {
     }
 
     private static let hidden = ProjectionTransform(CGAffineTransform(scaleX: 0.0001, y: 0.0001))
+
+    /// The part of a view lying on the plane, in its own coordinates, that is on the near side of
+    /// plane `y` `cut`.
+    ///
+    /// - Parameters:
+    ///   - frame: The view's frame in the plane's ``space``.
+    ///   - size: The view's size in its own coordinates.
+    ///   - flipY: Whether the view's own coordinates run up the plane (a mirrored map).
+    ///   - cut: Where on the plane the ground ends.
+    static func nearSide(of frame: CGRect, size: CGSize, flipY: Bool, cut: CGFloat = 0) -> NearSide {
+        guard frame.height > 0, size.height > 0, frame.minY.isFinite, frame.maxY.isFinite else {
+            return NearSide(minY: 0, height: size.height)
+        }
+        let perPoint = size.height / frame.height
+        if flipY {
+            // Its own y runs up the plane from the frame's bottom edge, so it reaches plane y 0
+            // at the top of what is kept.
+            let height = min(max((frame.maxY - cut) * perPoint, 0), size.height)
+            return NearSide(minY: 0, height: (height * 2).rounded() / 2)
+        }
+        let top = (min(max((cut - frame.minY) * perPoint, 0), size.height) * 2).rounded() / 2
+        return NearSide(minY: top, height: size.height - top)
+    }
+
+    /// A band of a view, top to bottom in its own coordinates.
+    struct NearSide: Equatable, Sendable {
+        var minY: CGFloat
+        var height: CGFloat
+    }
 }
 
 /// A tilt onto the plane, as a 3D rotation about the hinge and a stretch up from it.
@@ -453,9 +536,14 @@ struct StandOnPlane: ViewModifier {
     func body(content: Content) -> some View {
         if let plane {
             content
+                // Faded as one: faded part by part, a label shows the half-faded fill behind it
+                // through itself and disappears into it.
+                .compositingGroup()
                 .visualEffect { [flipY, anchor] effect, proxy in
-                    effect.transformEffect(plane.standing(frame: proxy.frame(in: .named(PlaneProjection.space)),
-                                                          size: proxy.size, flipY: flipY, anchor: anchor))
+                    let frame = proxy.frame(in: .named(PlaneProjection.space))
+                    return effect
+                        .transformEffect(plane.standing(frame: frame, size: proxy.size, flipY: flipY, anchor: anchor))
+                        .opacity(plane.distanceFade(atY: Self.footY(frame, anchor: anchor)))
                 }
                 .background {
                     if let shadow, plane.shadow > 0 {
@@ -471,9 +559,11 @@ struct StandOnPlane: ViewModifier {
                             // At the sprite's foot: its bottom edge as it is drawn.
                             .visualEffect { [flipY, anchor] effect, proxy in
                                 let frame = proxy.frame(in: .named(PlaneProjection.space))
-                                return effect.transformEffect(plane.lying(
-                                    frame: frame, size: proxy.size, flipY: flipY, anchor: anchor,
-                                    drop: (1 - anchor.y) * frame.height * shadow.scale))
+                                return effect
+                                    .transformEffect(plane.lying(
+                                        frame: frame, size: proxy.size, flipY: flipY, anchor: anchor,
+                                        drop: (1 - anchor.y) * frame.height * shadow.scale))
+                                    .opacity(plane.distanceFade(atY: Self.footY(frame, anchor: anchor)))
                             }
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
@@ -482,6 +572,13 @@ struct StandOnPlane: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+extension StandOnPlane {
+    /// Where on the plane a sprite with this frame stands.
+    nonisolated static func footY(_ frame: CGRect, anchor: UnitPoint) -> CGFloat {
+        frame.minY + anchor.y * frame.height
     }
 }
 
@@ -534,13 +631,35 @@ private struct ShadowSpot: View {
 struct TiltOnPlane: ViewModifier {
     let plane: PlaneProjection?
     let flipY: Bool
+    /// The part of the view on the near side of a horizon, in its own coordinates.
+    @State private var kept: PlaneProjection.NearSide?
 
     func body(content: Content) -> some View {
         if let plane {
-            content.visualEffect { [flipY] effect, proxy in
-                effect.planeTilt(plane.tilt(frame: proxy.frame(in: .named(PlaneProjection.space)),
-                                            size: proxy.size, flipY: flipY))
-            }
+            content
+                // Ground past the plane's far edge would still be drawn, rising toward the
+                // vanishing line, so where a horizon shows the sky it is cut off there.
+                .mask(alignment: .topLeading) {
+                    if let kept, plane.hasHorizon {
+                        Rectangle()
+                            .frame(height: kept.height)
+                            .frame(maxWidth: .infinity)
+                            .offset(y: kept.minY)
+                    } else {
+                        Rectangle()
+                    }
+                }
+                .visualEffect { [flipY] effect, proxy in
+                    effect.planeTilt(plane.tilt(frame: proxy.frame(in: .named(PlaneProjection.space)),
+                                                size: proxy.size, flipY: flipY))
+                }
+                // Measured outside the tilt, which would otherwise be counted in the frame. Only
+                // a view that crosses the far edge changes this as the map scrolls.
+                .onGeometryChange(for: PlaneProjection.NearSide?.self) { [flipY] proxy in
+                    guard plane.hasHorizon else { return nil }
+                    return PlaneProjection.nearSide(of: proxy.frame(in: .named(PlaneProjection.space)),
+                                                    size: proxy.size, flipY: flipY, cut: plane.groundCutY)
+                } action: { kept = $0 }
         } else {
             content
         }
@@ -563,16 +682,9 @@ struct PlaneTilt: ViewModifier {
                 // The bottom edge of the plane on the bottom of the map; the rest reaches up
                 // past the top, and is drawn smaller the farther it is.
                 .frame(width: mapSize.width, height: mapSize.height, alignment: .bottom)
-                // Ground past the plane's far edge would still be drawn, rising toward the
-                // vanishing line, so a horizon cuts it off where the sky begins.
-                .clipShape(BelowHorizon(horizon: plane.horizonY, safeArea: safeArea))
-                .overlay {
-                    if plane.haze > 0 {
-                        haze(plane)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                }
+                // Not clipped at the horizon: what stands near it rises into the sky, as it
+                // would. The ground is cut off at the far edge by itself (``TiltOnPlane``), and
+                // hazed by ``PlaneHaze`` under what stands on it.
                 .background {
                     ZStack {
                         // The ground's edge and the sky's are both soft on the horizon line, so
@@ -601,24 +713,29 @@ struct PlaneTilt: ViewModifier {
     }
 }
 
-extension PlaneTilt {
-    /// Thickest where the ground ends: at the top of the map, or at the horizon when the sky
-    /// shows, so the sky itself stays clear. At a horizon the haze is solid on the line itself, so
-    /// the ground dissolves into a sky whose lowest colour matches it instead of ending in a cut.
-    @ViewBuilder private func haze(_ plane: PlaneProjection) -> some View {
-        if plane.horizonY > 0 {
-            LinearGradient(stops: [.init(color: plane.hazeColor, location: 0),
-                                   .init(color: plane.hazeColor.opacity(plane.haze), location: 0.1),
-                                   .init(color: plane.hazeColor.opacity(0), location: 0.45)],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: max(mapSize.height - plane.horizonY, 0))
-                .frame(maxHeight: .infinity, alignment: .bottom)
-        } else {
-            LinearGradient(stops: [.init(color: plane.hazeColor.opacity(plane.haze), location: 0),
-                                   .init(color: plane.hazeColor.opacity(0), location: 0.45)],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea(edges: .top)
-        }
+/// The haze over the far ground, drawn in the scroll view over the ground and road and under
+/// what stands on them, which fades with distance by itself (``PlaneProjection/distanceFade(atY:)``).
+/// It scrolls with the map's content but is held in place on screen.
+struct PlaneHaze: View {
+    let plane: PlaneProjection
+    /// Whether the map is mirrored, so its own coordinates run up the screen.
+    let flipY: Bool
+
+    var body: some View {
+        let band = plane.hazeBand
+        // Where the band is in the plane's coordinates: the plane hangs from the bottom of the
+        // map and is centred across it.
+        let top = band.top + plane.size.height - plane.screenHeight
+        LinearGradient(stops: plane.hazeStops.map { .init(color: plane.hazeColor.opacity($0.opacity), location: $0.location) },
+                       startPoint: flipY ? .bottom : .top, endPoint: flipY ? .top : .bottom)
+            .frame(width: plane.size.width, height: band.height)
+            .visualEffect { [flipY] effect, proxy in
+                let frame = proxy.frame(in: .named(PlaneProjection.space))
+                let down = top - frame.minY
+                return effect.offset(x: -frame.minX, y: flipY ? -down : down)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -656,17 +773,6 @@ extension View {
 }
 
 /// The map's frame, plus the safe area above and below it, where the scroll view draws too.
-private struct BelowHorizon: Shape {
-    let horizon: CGFloat
-    let safeArea: EdgeInsets
-
-    func path(in rect: CGRect) -> Path {
-        let top = horizon > 0 ? rect.minY + horizon : rect.minY - safeArea.top
-        return Path(CGRect(x: rect.minX, y: top,
-                           width: rect.width, height: rect.maxY + safeArea.bottom - top))
-    }
-}
-
 private struct PlaneClip: Shape {
     let safeArea: EdgeInsets
 

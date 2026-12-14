@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- On a tilted map, nodes, decorations, marks, the avatar and `.aboveNodes` layers are drawn
+  above the haze rather than under it, and fade with distance by their own opacity. Something
+  standing at the horizon is no longer cut in half where the line crosses it.
+
+### Fixed
+
+- Only the ground is cut off at the horizon now, a point below the line and under solid haze,
+  so no sliver of it shows against the sky.
+
 ## 0.6.0 (2026-12-13)
 
 ### Added
