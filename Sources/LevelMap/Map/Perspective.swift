@@ -269,6 +269,15 @@ struct PlaneProjection: Equatable, Sendable {
     /// Whether the map ends at a horizon with the sky above it, rather than running off the top.
     var hasHorizon: Bool { horizonY > 0 }
 
+    /// What a sky over a map of `mapSize`, drawn `safeAreaTop` up under the status bar, is
+    /// drawn to fit; `nil` without a horizon, where the ground covers the whole sky. Its far
+    /// edge is still narrower than the screen there, and a sky would show in the corners.
+    func skyProxy(mapSize: CGSize, safeAreaTop: CGFloat) -> LevelMapSkyProxy? {
+        guard hasHorizon else { return nil }
+        return LevelMapSkyProxy(size: CGSize(width: mapSize.width, height: mapSize.height + safeAreaTop),
+                                horizon: horizonY + safeAreaTop)
+    }
+
     /// Whether something standing at plane `y` is past the far edge of the ground, where it
     /// would stand in the sky.
     func isPastHorizon(_ y: CGFloat) -> Bool { hasHorizon && y < 0 }
@@ -695,10 +704,9 @@ struct PlaneTilt: ViewModifier {
                                 .frame(height: max(mapSize.height - plane.horizonY + 1, 0))
                                 .frame(maxHeight: .infinity, alignment: .bottom)
                         }
-                        if let sky {
-                            let size = CGSize(width: mapSize.width, height: mapSize.height + safeArea.top)
-                            sky.make(LevelMapSkyProxy(size: size, horizon: plane.horizonY + safeArea.top))
-                                .frame(width: size.width, height: size.height)
+                        if let sky, let proxy = plane.skyProxy(mapSize: mapSize, safeAreaTop: safeArea.top) {
+                            sky.make(proxy)
+                                .frame(width: proxy.size.width, height: proxy.size.height)
                                 .frame(width: mapSize.width, height: mapSize.height, alignment: .bottom)
                         }
                     }

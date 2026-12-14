@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The ground, its contour lines and its decorations carry on past both ends of a finite map,
+  through the room left for the content margins, so a panel over the start or the goal sits on
+  the outdoors rather than a plain background. The chunks' own lines and scenery are unchanged.
+
+### Fixed
+
+- A tilted map with no horizon no longer draws its `levelMapSky` behind the status bar, where
+  it showed in the top corners beside the far edge of the ground.
+
 ## 0.6.1 (2026-12-13)
 
 ### Changed

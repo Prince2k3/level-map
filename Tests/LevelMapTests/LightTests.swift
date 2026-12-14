@@ -79,6 +79,16 @@ import Testing
         #expect(plane.horizonY <= 0)
     }
 
+    @Test func withoutAHorizonNoSkyIsDrawn() throws {
+        let gentle = try #require(PlaneProjection(.tilted(degrees: 45), screen: screen))
+        // Not even behind the status bar, where the far ground is narrower than the screen.
+        #expect(gentle.skyProxy(mapSize: screen, safeAreaTop: 59) == nil)
+        let far = try #require(PlaneProjection(.tilted(degrees: 45, horizon: .atDistance(1.5)), screen: screen))
+        let sky = try #require(far.skyProxy(mapSize: screen, safeAreaTop: 59))
+        #expect(sky.size == CGSize(width: screen.width, height: screen.height + 59))
+        #expect(sky.horizon == far.horizonY + 59)
+    }
+
     @Test func aHorizonBringsTheSkyIntoView() throws {
         let plane = try #require(PlaneProjection(.tilted(degrees: 45, horizon: .atDistance(1.5)), screen: screen))
         #expect(plane.horizonY > 0)
