@@ -57,7 +57,7 @@ iOS 18, macOS 14 and visionOS 1. Swift 6.
 Add the package in Xcode with **File › Add Package Dependencies**, or in `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/Prince2k3/level-map.git", from: "0.6.0"),
+.package(url: "https://github.com/Prince2k3/level-map.git", from: "0.6.1"),
 ```
 
 Then add the `LevelMap` product to your target. If you want the editor, add `LevelMapEditor` to a

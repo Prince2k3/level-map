@@ -66,7 +66,8 @@ LevelMap(levels, route: .serpentine(), startsAtEnd: true, current: current) { co
 
 Horizontal maps ignore the perspective and stay flat. Each node and piece of scenery casts a
 soft shadow on the ground under it; `.tilted(shadow:)` sets how dark it is, and `0` turns it
-off.
+off. Far up the map they fade with the haze that covers the ground, which
+`.tilted(haze:)` sets; they are drawn over it, never under it.
 
 ### Light, horizon and sky
 
