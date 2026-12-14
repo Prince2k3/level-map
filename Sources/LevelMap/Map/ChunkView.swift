@@ -34,6 +34,7 @@ struct ChunkFrame {
 struct ChunkView<Data: LevelMapDataSource, Node: View>: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.levelMapPlane) private var plane
+    @Environment(\.levelMapPerspective) private var perspective
     let layout: ChunkLayout
     let chunk: ChunkLayout.Chunk
     let scene: ChunkScene
@@ -56,7 +57,10 @@ struct ChunkView<Data: LevelMapDataSource, Node: View>: View {
                 let theme = plan.theme(forChapter: group.chapter)
                 ForEach(group.decorations.indices, id: \.self) { index in
                     let placed = group.decorations[index]
-                    DecorationView(decoration: theme.decorations[placed.kind], size: placed.size)
+                    DecorationView(decoration: theme.decorations[placed.kind], size: placed.size,
+                                   light: perspective.light?.across ?? DecorationView.overheadLight,
+                                   seed: SeededRandom.seed(Int(placed.position.x * 8), Int(placed.position.y * 8),
+                                                           chunk.index))
                         .scaleEffect(x: mirrorX, y: mirrorY)
                         // Stands on its base on a tilted map.
                         .modifier(StandOnPlane(plane: plane, flipY: mirrorY < 0, anchor: .bottom,
@@ -114,6 +118,8 @@ struct ChunkGround: View {
     let plan: ThemePlan
     let frame: ChunkFrame
     let part: Part
+    /// How far the ground reaches past each side of the map, on a tilted map's wider plane.
+    var sideMargin: CGFloat = 0
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -129,7 +135,7 @@ struct ChunkGround: View {
     @ViewBuilder
     private var ground: some View {
             ForEach(scene.ground, id: \.chapter) { layer in
-                let ground = plan.theme(forChapter: layer.chapter).background.view(axis: frame.axis)
+                let ground = layerView(layer)
                 if let fade = layer.fade {
                     ground.mask {
                         LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 1)],
@@ -140,6 +146,30 @@ struct ChunkGround: View {
                     ground
                 }
             }
+    }
+
+    private func layerView(_ layer: ChunkScene.GroundLayer) -> some View {
+        let background = plan.theme(forChapter: layer.chapter).background
+        return ZStack(alignment: .topLeading) {
+            background.view(axis: frame.axis)
+            if case let .terrain(style) = background, let contours = layer.contours, !contours.isEmpty {
+                contourPath(contours.minor)
+                    .stroke(style.lineColor, style: StrokeStyle(lineWidth: style.lineWidth, lineCap: .round, lineJoin: .round))
+                contourPath(contours.major)
+                    .stroke(style.lineColor, style: StrokeStyle(lineWidth: style.majorLineWidth, lineCap: .round, lineJoin: .round))
+            }
+        }
+    }
+
+    private func contourPath(_ segments: [CGPoint]) -> Path {
+        Path { path in
+            var index = 0
+            while index + 1 < segments.count {
+                path.move(to: frame.point(CGPoint(x: segments[index].x + sideMargin, y: segments[index].y)))
+                path.addLine(to: frame.point(CGPoint(x: segments[index + 1].x + sideMargin, y: segments[index + 1].y)))
+                index += 2
+            }
+        }
     }
 
     private var outline: some View {
@@ -204,20 +234,28 @@ struct ChunkRoad: View {
 struct DecorationView: View {
     let decoration: Decoration
     let size: CGFloat
+    /// Which way the light falls across the decoration: -1 from the left, 1 from the right.
+    var light: CGFloat = overheadLight
+    /// With no light set, a little from the left, as icons are usually lit.
+    static let overheadLight: CGFloat = -0.6
+    /// Picks the small differences between one placed decoration and the next.
+    var seed: UInt64 = 0
 
     var body: some View {
-        image
-            .resizable()
-            .scaledToFit()
-            .foregroundStyle(decoration.color)
+        content
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
 
-    private var image: Image {
+    @ViewBuilder
+    private var content: some View {
         switch decoration.content {
-        case let .symbol(name): Image(systemName: name)
-        case let .image(image): image
+        case let .symbol(name):
+            Image(systemName: name).resizable().scaledToFit().foregroundStyle(decoration.color)
+        case let .image(image):
+            image.resizable().scaledToFit().foregroundStyle(decoration.color)
+        case let .tree(style):
+            TreeView(style: style, color: decoration.color, size: size, light: light, seed: seed)
         }
     }
 }
@@ -232,6 +270,14 @@ extension MapBackground {
             LinearGradient(colors: colors,
                            startPoint: axis == .vertical ? .leading : .top,
                            endPoint: axis == .vertical ? .trailing : .bottom)
+        case let .terrain(style):
+            if style.ground.count == 1, let color = style.ground.first {
+                Rectangle().fill(color)
+            } else {
+                LinearGradient(colors: style.ground,
+                               startPoint: axis == .vertical ? .leading : .top,
+                               endPoint: axis == .vertical ? .trailing : .bottom)
+            }
         }
     }
 }

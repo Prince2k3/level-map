@@ -68,6 +68,31 @@ Horizontal maps ignore the perspective and stay flat. Each node and piece of sce
 soft shadow on the ground under it; `.tilted(shadow:)` sets how dark it is, and `0` turns it
 off.
 
+### Light, horizon and sky
+
+Give the perspective a ``LevelMapLight`` and shadows fall away from it, longer the lower it is,
+and drawn trees are lit on the side facing it. Below the horizon, shadows fade out. Give it a
+``LevelMapHorizon`` and the ground ends that many screens up the map, with
+``SwiftUICore/View/levelMapSky(_:)`` drawn above it. The ground fades to solid haze on the
+horizon line, so give `hazeColor` the lowest colour of the sky and the two meet without a seam:
+
+```swift
+map
+    .levelMapPerspective(.tilted(degrees: 50,
+                                 hazeColor: Color(red: 1, green: 0.85, blue: 0.7),
+                                 light: LevelMapLight(azimuth: 80, elevation: 15),
+                                 horizon: .atDistance(2)))
+    .levelMapSky { sky in
+        LinearGradient(colors: [.blue, .orange.opacity(0.6)], startPoint: .top, endPoint: .bottom)
+            .frame(height: sky.horizon)
+            .frame(maxHeight: .infinity, alignment: .top)
+    }
+```
+
+``LevelMapSkyProxy/horizon`` is where the ground begins, measured down the sky; anything drawn
+below it, such as a setting sun, sinks behind the ground. The demo app's Outdoors look moves a sun
+across the sky with a time-of-day slider.
+
 Custom layers follow the ground too. ``LevelMapLayerPlacement/belowRoad`` and
 ``LevelMapLayerPlacement/aboveRoad`` layers are part of the ground, and lie on it as the road
 does. ``LevelMapLayerPlacement/aboveNodes`` layers stay upright, so stand each view in one where

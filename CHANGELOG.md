@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.0 (2026-12-13)
+
+### Added
+
+- `MapBackground.terrain(_:)` and `TerrainStyle` draw the ground as contour lines over seeded
+  hills, levelled beside the road. `.meadow` and `.dunes` are ready to use. The lines meet across
+  chunks and never repeat on an endless map.
+- `Decoration.tree(_:color:trunk:size:weight:)` and `TreeStyle` draw stylised pines, round trees
+  and bushes with a lit and a shaded side. Each tree leans and shades a little differently.
+- `LevelMapLight` on `LevelMapPerspective` sets where light comes from. Shadows fall away from
+  it, longer when it is low, and fade out once it sets. Trees are lit on the side facing it.
+- `LevelMapHorizon` ends the tilted ground a few screens up the map, and
+  `levelMapSky(_:)` draws a sky above it, given the horizon through `LevelMapSkyProxy`.
+- `hazeColor` tints the haze at the far end of a tilted map. With a horizon, the haze is solid
+  on the horizon line, so the ground dissolves into a sky whose lowest colour matches it.
+- The demo app has an Outdoors look: contour terrain, a mixed wood, and a sun that crosses the
+  sky with a time-of-day slider in 3D. `-hour 17.5` sets the starting time.
+
 ## 0.5.0 (2026-12-13)
 
 ### Added

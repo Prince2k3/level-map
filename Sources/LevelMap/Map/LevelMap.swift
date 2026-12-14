@@ -37,6 +37,7 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
     @Environment(\.levelMapRecenterButton) private var recenterButton
     @Environment(\.levelMapMarks) private var marks
     @Environment(\.levelMapPerspective) private var perspective
+    @Environment(\.levelMapSky) private var sky
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var rotorNamespace
     /// Where the avatar stands. Lags `current` while the avatar walks; `nil` until the map appears.
@@ -187,7 +188,7 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
                             ChunkGround(scene: item.scene, plan: plan,
                                         frame: ChunkFrame(axis: axis, crossSize: crossSize + 2 * sideMargin,
                                                           extent: item.frame.extent),
-                                        part: .ground)
+                                        part: .ground, sideMargin: sideMargin)
                                 .modifier(TiltOnPlane(plane: plane, flipY: startsAtEnd))
                                 .offset(x: item.rect.minX - sideMargin, y: item.rect.minY)
                         }
@@ -274,7 +275,7 @@ public struct LevelMap<Data: LevelMapDataSource, Node: View>: View {
             .scaleEffect(x: startsAtEnd && axis == .horizontal ? -1 : 1,
                          y: startsAtEnd && axis == .vertical ? -1 : 1)
             // A tilted map leans the whole scroll view away from the screen.
-            .modifier(PlaneTilt(plane: plane, mapSize: size, safeArea: safeArea))
+            .modifier(PlaneTilt(plane: plane, mapSize: size, safeArea: safeArea, sky: sky))
             // Following the avatar magnifies the map around it. This sits outside the scroll
             // view so it never changes what the scroll view lays out or where it scrolls.
             .scaleEffect(camera.zoom, anchor: UnitPoint(x: camera.focus.x / max(size.width, 1),

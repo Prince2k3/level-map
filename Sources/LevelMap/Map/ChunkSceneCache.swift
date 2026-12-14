@@ -30,8 +30,9 @@ final class ChunkSceneCache {
     func scene(forChunk index: Int, scenery: Bool) -> ChunkScene {
         let key = Key(index: index, scenery: scenery)
         if let scene = scenes[key] { return scene }
+        // The scene without scenery is the one the ground is drawn from.
         let scene = ChunkScene(layout: layout, chunk: layout.chunk(index), plan: plan, crossSize: crossSize,
-                               scenery: scenery, sceneryMargin: sceneryMargin)
+                               scenery: scenery, terrain: !scenery, sceneryMargin: sceneryMargin)
         scenes[key] = scene
         return scene
     }

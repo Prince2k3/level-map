@@ -45,6 +45,19 @@ LevelMap(levels, route: .serpentine()) { ... }
 tiles without seams however long the map gets. Starting and ending on the same colour, as above,
 gives soft edges.
 
+``MapBackground/terrain(_:)`` draws the ground as a contour map: lines of equal height winding
+over hills, levelled beside the road so the lines bend around it. ``TerrainStyle/meadow`` and
+``TerrainStyle/dunes`` are ready to use, or set the colours, line spacing and hill size yourself:
+
+```swift
+LevelMapTheme(background: .terrain(TerrainStyle(ground: [.green.opacity(0.35)],
+                                                lines: .green.opacity(0.5),
+                                                interval: 0.05, scale: 300)))
+```
+
+The hills come from where they are on the map, so the lines meet across chunks and an endless map
+never repeats. Change ``TerrainStyle/seed`` for different hills.
+
 ## The road
 
 The road up to the current level uses ``RoadStyle/completedColor``; the rest uses
@@ -75,6 +88,21 @@ scenery: the positions come from ``LevelMapTheme/seed`` and the chunk being draw
 
 Use ``Decoration/image(_:color:size:weight:)`` for your own artwork; template images are tinted
 with the decoration's colour.
+
+``Decoration/tree(_:color:trunk:size:weight:)`` draws a stylised pine, round tree or bush with a
+lit and a shaded side. Each placed tree leans, widens and shades a little differently from the
+next. Mix shapes with weights for a wood:
+
+```swift
+decorations: [
+    .tree(.pine, color: Color(red: 0.20, green: 0.45, blue: 0.30), weight: 3),
+    .tree(.round, color: Color(red: 0.36, green: 0.58, blue: 0.30), weight: 2),
+    .tree(.bush, color: Color(red: 0.40, green: 0.60, blue: 0.32), size: 16...24, weight: 2),
+]
+```
+
+Trees are lit from the upper left, or from the perspective's ``LevelMapPerspective/light`` on a
+tilted map.
 
 ## Chapters
 

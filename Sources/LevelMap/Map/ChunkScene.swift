@@ -22,6 +22,8 @@ struct ChunkScene: Sendable {
         let chapter: Int
         /// Where the fade begins and ends along the scroll axis; `nil` for the bottom layer.
         let fade: ClosedRange<CGFloat>?
+        /// The contour lines of a ``MapBackground/terrain(_:)`` ground, when traced.
+        var contours: Contours? = nil
     }
 
     /// One chapter's decorations.
@@ -37,10 +39,12 @@ struct ChunkScene: Sendable {
     /// - Parameters:
     ///   - overlap: How far each chunk's road reaches into its neighbours, so no seam shows.
     ///   - scenery: Whether to scatter decorations (the ground layer has no use for them).
-    ///   - sceneryMargin: How far past each side of the map to scatter decorations too, for a
-    ///     tilted map whose far end shows more ground than its width.
+    ///   - terrain: Whether to trace the contour lines of terrain ground (only the ground layer
+    ///     draws them).
+    ///   - sceneryMargin: How far past each side of the map to scatter decorations and trace
+    ///     terrain too, for a tilted map whose far end shows more ground than its width.
     init(layout: ChunkLayout, chunk: ChunkLayout.Chunk, plan: ThemePlan, crossSize: CGFloat,
-         overlap: CGFloat = 1, scenery: Bool = true, sceneryMargin: CGFloat = 0) {
+         overlap: CGFloat = 1, scenery: Bool = true, terrain: Bool = false, sceneryMargin: CGFloat = 0) {
         let first = chunk.levels.lowerBound
 
         // Road, split where chapters change.
@@ -58,9 +62,34 @@ struct ChunkScene: Sendable {
         let half = max(plan.transition.length, 0.5) / 2
         let groundSpans = plan.spans(coveringY: (chunk.origin - half)...(chunk.origin + chunk.extent + half),
                                      near: first, in: layout)
+        // The road in this chunk and its neighbours (the road can run close to a chunk edge),
+        // which decorations keep clear of and terrain is levelled beside.
+        var nearbyRoad: [CGPoint]?
+        func roadNearby() -> [CGPoint] {
+            if let nearbyRoad { return nearbyRoad }
+            let size = layout.chunkSize
+            let reachStart = layout.boundaryDistance(beforeLevel: max(first - size, 0))
+            let lastLevel = chunk.levels.upperBound + size
+            let reachEnd = layout.boundaryDistance(beforeLevel: layout.levelCount.map { min(lastLevel, $0) } ?? lastLevel)
+            let points = layout.roadPoints(from: reachStart, to: reachEnd, step: 6, origin: chunk.origin)
+            nearbyRoad = points
+            return points
+        }
+
         ground = groundSpans.enumerated().map { index, span in
             let center = span.startY - chunk.origin
-            return GroundLayer(chapter: span.chapter, fade: index == 0 ? nil : (center - half)...(center + half))
+            var layer = GroundLayer(chapter: span.chapter, fade: index == 0 ? nil : (center - half)...(center + half))
+            let theme = plan.theme(forChapter: span.chapter)
+            if terrain, case let .terrain(style) = theme.background {
+                let road = theme.road
+                let edge = road.width / 2 + (road.outline == nil ? 0 : road.outlineWidth)
+                layer.contours = ContourTracer.contours(
+                    field: TerrainField(style), majorEvery: style.majorEvery,
+                    across: -sceneryMargin...(crossSize + sceneryMargin),
+                    origin: chunk.origin, extent: chunk.extent, road: roadNearby(),
+                    level: edge + 8, flattening: style.roadFlattening)
+            }
+            return layer
         }
 
         guard scenery else {
@@ -68,13 +97,8 @@ struct ChunkScene: Sendable {
             return
         }
 
-        // Decorations: scattered per chapter inside the chunk, clear of the road in this chunk and
-        // its neighbours (the road can run close to a chunk edge).
-        let size = layout.chunkSize
-        let reachStart = layout.boundaryDistance(beforeLevel: max(first - size, 0))
-        let lastLevel = chunk.levels.upperBound + size
-        let reachEnd = layout.boundaryDistance(beforeLevel: layout.levelCount.map { min(lastLevel, $0) } ?? lastLevel)
-        let keepOutRoad = layout.roadPoints(from: reachStart, to: reachEnd, step: 6, origin: chunk.origin)
+        // Decorations: scattered per chapter inside the chunk, clear of the road.
+        let keepOutRoad = roadNearby()
         let zoneSpans = plan.spans(coveringY: chunk.origin...(chunk.origin + chunk.extent), near: first, in: layout)
         decorations = zoneSpans.indices.compactMap { index in
             let span = zoneSpans[index]

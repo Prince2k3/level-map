@@ -47,6 +47,9 @@ more than level 5.
 - ``LevelMapNodeContext``
 - ``LevelMapCameraPosition``
 - ``LevelMapPerspective``
+- ``LevelMapLight``
+- ``LevelMapHorizon``
+- ``LevelMapSkyProxy``
 
 ### Routes
 
@@ -78,6 +81,8 @@ more than level 5.
 - ``MapBackground``
 - ``RoadStyle``
 - ``Decoration``
+- ``TerrainStyle``
+- ``TreeStyle``
 - ``ChapterTransition``
 - ``SeededRandom``
 

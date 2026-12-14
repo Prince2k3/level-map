@@ -19,15 +19,27 @@ public struct LevelMapPerspective: Sendable, Equatable {
     public var distance: Double
     /// How strongly the far end of the map fades into a haze, from 0 (none) to 1.
     public var haze: Double
+    /// The colour of the haze: white for a bright day, a warm tint at dusk, a dark blue at night.
+    public var hazeColor: Color
     /// How dark the soft shadow each node, piece of scenery and mark casts on the ground is,
     /// from 0 (none) to 1.
     public var shadow: Double
+    /// Where the light comes from. `nil` lights the map from straight above, so shadows fall
+    /// right under what casts them.
+    public var light: LevelMapLight?
+    /// Where the ground ends. With a horizon, the sky shows above it; draw one with
+    /// ``SwiftUI/View/levelMapSky(_:)``.
+    public var horizon: LevelMapHorizon
 
-    public init(tilt: Double, distance: Double = 1.5, haze: Double = 0.35, shadow: Double = 0.3) {
+    public init(tilt: Double, distance: Double = 1.5, haze: Double = 0.35, shadow: Double = 0.3,
+                hazeColor: Color = .white, light: LevelMapLight? = nil, horizon: LevelMapHorizon = .none) {
         self.tilt = tilt
         self.distance = distance
         self.haze = haze
         self.shadow = shadow
+        self.hazeColor = hazeColor
+        self.light = light
+        self.horizon = horizon
     }
 
     /// Seen from straight above.
@@ -35,8 +47,65 @@ public struct LevelMapPerspective: Sendable, Equatable {
 
     /// Tilted away by `degrees`, with the eye `distance` map heights away.
     public static func tilted(degrees: Double = 45, distance: Double = 1.5, haze: Double = 0.35,
-                              shadow: Double = 0.3) -> Self {
-        LevelMapPerspective(tilt: degrees, distance: distance, haze: haze, shadow: shadow)
+                              shadow: Double = 0.3, hazeColor: Color = .white,
+                              light: LevelMapLight? = nil, horizon: LevelMapHorizon = .none) -> Self {
+        LevelMapPerspective(tilt: degrees, distance: distance, haze: haze, shadow: shadow,
+                            hazeColor: hazeColor, light: light, horizon: horizon)
+    }
+}
+
+/// Where the ground of a tilted map ends.
+public enum LevelMapHorizon: Sendable, Equatable {
+    /// The ground reaches as far as the tilt lets it be seen. Only tilted far enough to look
+    /// past the end of the ground, at a few screens, does the sky show.
+    case none
+    /// The ground ends this many screen heights up the map, from 1 to 4, and the sky shows
+    /// above it. Nearer brings the horizon down the screen.
+    case atDistance(Double)
+}
+
+/// The direction light falls on the map from, such as the sun's.
+///
+/// Shadows on a tilted map fall away from it, longer the lower it is, and drawn trees are lit on
+/// the side facing it.
+public struct LevelMapLight: Sendable, Equatable {
+    /// Where the light is around the map, in degrees: 0 beyond the far end of the map, 90 off to
+    /// the right, 180 behind the viewer, 270 off to the left.
+    public var azimuth: Double
+    /// How high the light is, in degrees: 0 on the horizon, 90 straight overhead. At or below the
+    /// horizon nothing casts a shadow.
+    public var elevation: Double
+
+    public init(azimuth: Double, elevation: Double) {
+        self.azimuth = azimuth
+        self.elevation = min(max(elevation, -90), 90)
+    }
+
+    /// Which way the light falls across what stands on the map, as the screen shows it: -1 lit
+    /// from the left, 1 from the right, 0 lit from in front or behind.
+    var across: CGFloat {
+        CGFloat(sin(azimuth * .pi / 180))
+    }
+
+    /// How far a shadow reaches past the foot of what casts it, as a multiple of its height.
+    /// Long at a low light, but kept within a few heights so a setting sun doesn't streak.
+    var shadowLength: CGFloat {
+        let raised = max(elevation, 10) * .pi / 180
+        return min(CGFloat(cos(raised) / sin(raised)), 3)
+    }
+
+    /// How strong shadows are, from 1 with the light well up to 0 once it has set.
+    var shadowStrength: Double {
+        let t = min(max(elevation / 8, 0), 1)
+        let fade = t * t * (3 - 2 * t)
+        return fade * (0.55 + 0.45 * sin(max(elevation, 0) * .pi / 180))
+    }
+
+    /// The direction a shadow falls on the ground, in the plane's coordinates (`y` toward the
+    /// viewer), as a unit vector.
+    var shadowDirection: CGVector {
+        let a = azimuth * .pi / 180
+        return CGVector(dx: -sin(a), dy: cos(a))
     }
 }
 
@@ -44,6 +113,7 @@ extension EnvironmentValues {
     @Entry var levelMapPerspective: LevelMapPerspective = .flat
     /// The tilted ground the map's sprites stand on, while one is shown.
     @Entry var levelMapPlane: PlaneProjection? = nil
+    @Entry var levelMapSky: LevelMapSky? = nil
 }
 
 extension View {
@@ -108,8 +178,13 @@ struct PlaneProjection: Equatable, Sendable {
     /// How much wider the plane is than the map on each side.
     let sideMargin: CGFloat
     let haze: Double
+    let hazeColor: Color
     /// How dark the shadows sprites cast on the ground are.
     let shadow: Double
+    let light: LevelMapLight?
+    /// How far down the map the far edge of the ground is drawn. Above it the sky shows; at or
+    /// below zero the ground reaches past the top of the map.
+    let horizonY: CGFloat
     let transform: ProjectionTransform
     let inverse: ProjectionTransform
     private let eyeDistance: CGFloat
@@ -129,9 +204,17 @@ struct PlaneProjection: Equatable, Sendable {
         // How far back from the bottom edge the ground reaches the top of the screen. Leaned so
         // far that the horizon shows, the ground stops at a few screens and the sky shows above.
         let reach = c * d - h * s / 2 > 0 ? h * d / (c * d - h * s / 2) : .infinity
-        let visible = min(reach, 4 * h)
-        // A little more, so chunks are built before they come into view.
-        let height = (min(reach * 1.08, 4 * h)).rounded(.up)
+        let visible: CGFloat
+        let height: CGFloat
+        if case .atDistance(let screens) = perspective.horizon {
+            // Nothing lies past the end of the ground to build ahead of time.
+            visible = min(reach, min(max(screens, 1), 4) * h)
+            height = visible.rounded(.up)
+        } else {
+            visible = min(reach, 4 * h)
+            // A little more, so chunks are built before they come into view.
+            height = (min(reach * 1.08, 4 * h)).rounded(.up)
+        }
         // At the top of the screen the ground is drawn smaller, so it is made wider to still
         // reach both sides.
         let topScale = d / (d + visible * s)
@@ -156,9 +239,13 @@ struct PlaneProjection: Equatable, Sendable {
         screenHeight = h
         sideMargin = margin
         haze = min(max(perspective.haze, 0), 1)
+        hazeColor = perspective.hazeColor
         shadow = min(max(perspective.shadow, 0), 1)
+        light = perspective.light
         transform = m.normalized
         inverse = m.inverted().normalized
+        // The plane hangs from the bottom of the map, so its far edge is drawn this far down.
+        horizonY = CGPoint(x: cx, y: 0).applying(m.normalized).y - (height - h)
         eyeDistance = d
         sine = s
         cosine = c
@@ -372,9 +459,14 @@ struct StandOnPlane: ViewModifier {
                 }
                 .background {
                     if let shadow, plane.shadow > 0 {
-                        ShadowSpot(opacity: plane.shadow)
+                        let cast = CastShadow(light: plane.light, flipY: flipY)
+                        ShadowSpot(opacity: plane.shadow * cast.strength)
                             .aspectRatio(1, contentMode: .fit)
                             .scaleEffect(shadow.width * shadow.scale)
+                            .visualEffect { [cast, shadow] effect, proxy in
+                                cast.apply(effect, spot: min(proxy.size.width, proxy.size.height) * shadow.width * shadow.scale,
+                                           height: proxy.size.height * shadow.scale)
+                            }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             // At the sprite's foot: its bottom edge as it is drawn.
                             .visualEffect { [flipY, anchor] effect, proxy in
@@ -390,6 +482,38 @@ struct StandOnPlane: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// How a sprite's shadow is cast by the map's light: stretched out from its foot, away from the
+/// light, before it is laid on the ground.
+struct CastShadow: Equatable, Sendable {
+    let light: LevelMapLight?
+    let flipY: Bool
+
+    var strength: Double { light?.shadowStrength ?? 1 }
+
+    /// The shadow's long axis, as a rotation of its own `y` axis, and the scale along it.
+    /// - Parameters:
+    ///   - spot: The diameter of the round shadow under the sprite.
+    ///   - height: How tall the sprite is.
+    func shape(spot: CGFloat, height: CGFloat) -> (angle: Angle, stretch: CGFloat, offset: CGSize) {
+        guard let light, spot > 0 else { return (.zero, 1, .zero) }
+        let length = light.shadowLength * height
+        let direction = light.shadowDirection
+        // The sprite's own coordinates run up the plane on a mirrored map.
+        let dy = flipY ? -direction.dy : direction.dy
+        // Rotating the y axis by θ points it along (-sin θ, cos θ).
+        let angle = Angle.radians(atan2(-direction.dx, dy))
+        return (angle, (spot + length) / spot, CGSize(width: direction.dx * length / 2, height: dy * length / 2))
+    }
+
+    func apply(_ effect: EmptyVisualEffect, spot: CGFloat, height: CGFloat) -> some VisualEffect {
+        let shape = shape(spot: spot, height: height)
+        return effect
+            .scaleEffect(x: 1, y: shape.stretch)
+            .rotationEffect(shape.angle)
+            .offset(shape.offset)
     }
 }
 
@@ -429,6 +553,7 @@ struct PlaneTilt: ViewModifier {
     let plane: PlaneProjection?
     let mapSize: CGSize
     let safeArea: EdgeInsets
+    var sky: LevelMapSky? = nil
 
     func body(content: Content) -> some View {
         if let plane {
@@ -438,12 +563,22 @@ struct PlaneTilt: ViewModifier {
                 // The bottom edge of the plane on the bottom of the map; the rest reaches up
                 // past the top, and is drawn smaller the farther it is.
                 .frame(width: mapSize.width, height: mapSize.height, alignment: .bottom)
+                // Ground past the plane's far edge would still be drawn, rising toward the
+                // vanishing line, so a horizon cuts it off where the sky begins.
+                .clipShape(BelowHorizon(horizon: plane.horizonY, safeArea: safeArea))
                 .overlay {
                     if plane.haze > 0 {
-                        LinearGradient(stops: [.init(color: .white.opacity(plane.haze), location: 0),
-                                               .init(color: .white.opacity(0), location: 0.45)],
-                                       startPoint: .top, endPoint: .bottom)
-                            .ignoresSafeArea(edges: .top)
+                        haze(plane)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .background {
+                    if let sky {
+                        let size = CGSize(width: mapSize.width, height: mapSize.height + safeArea.top)
+                        sky.make(LevelMapSkyProxy(size: size, horizon: plane.horizonY + safeArea.top))
+                            .frame(width: size.width, height: size.height)
+                            .frame(width: mapSize.width, height: mapSize.height, alignment: .bottom)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
@@ -456,7 +591,72 @@ struct PlaneTilt: ViewModifier {
     }
 }
 
+extension PlaneTilt {
+    /// Thickest where the ground ends: at the top of the map, or at the horizon when the sky
+    /// shows, so the sky itself stays clear. At a horizon the haze is solid on the line itself, so
+    /// the ground dissolves into a sky whose lowest colour matches it instead of ending in a cut.
+    @ViewBuilder private func haze(_ plane: PlaneProjection) -> some View {
+        if plane.horizonY > 0 {
+            LinearGradient(stops: [.init(color: plane.hazeColor, location: 0),
+                                   .init(color: plane.hazeColor.opacity(plane.haze), location: 0.1),
+                                   .init(color: plane.hazeColor.opacity(0), location: 0.45)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: max(mapSize.height - plane.horizonY, 0))
+                .frame(maxHeight: .infinity, alignment: .bottom)
+        } else {
+            LinearGradient(stops: [.init(color: plane.hazeColor.opacity(plane.haze), location: 0),
+                                   .init(color: plane.hazeColor.opacity(0), location: 0.45)],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea(edges: .top)
+        }
+    }
+}
+
+/// What a ``SwiftUI/View/levelMapSky(_:)`` is drawn to fit.
+public struct LevelMapSkyProxy: Sendable, Equatable {
+    /// The size of the sky: the map's own, plus the safe area above it.
+    public let size: CGSize
+    /// How far down the sky the ground ends. The ground covers the sky below this line, so
+    /// anything drawn there, such as a setting sun, sinks behind it. At or below zero the ground
+    /// covers the whole sky.
+    public let horizon: CGFloat
+}
+
+struct LevelMapSky: @unchecked Sendable {
+    let make: @MainActor (LevelMapSkyProxy) -> AnyView
+}
+
+extension View {
+    /// Draws a sky behind a tilted map, where the ground ends.
+    ///
+    /// The sky shows above the horizon: give the perspective one with
+    /// ``LevelMapHorizon/atDistance(_:)``. Flat and horizontal maps have no sky.
+    ///
+    /// ```swift
+    /// .levelMapPerspective(.tilted(degrees: 50, horizon: .atDistance(2)))
+    /// .levelMapSky { sky in
+    ///     LinearGradient(colors: [.blue, .cyan], startPoint: .top, endPoint: .bottom)
+    ///         .frame(height: sky.horizon)
+    ///         .frame(maxHeight: .infinity, alignment: .top)
+    /// }
+    /// ```
+    public func levelMapSky(@ViewBuilder _ content: @escaping @MainActor (LevelMapSkyProxy) -> some View) -> some View {
+        environment(\.levelMapSky, LevelMapSky { AnyView(content($0)) })
+    }
+}
+
 /// The map's frame, plus the safe area above and below it, where the scroll view draws too.
+private struct BelowHorizon: Shape {
+    let horizon: CGFloat
+    let safeArea: EdgeInsets
+
+    func path(in rect: CGRect) -> Path {
+        let top = horizon > 0 ? rect.minY + horizon : rect.minY - safeArea.top
+        return Path(CGRect(x: rect.minX, y: top,
+                           width: rect.width, height: rect.maxY + safeArea.bottom - top))
+    }
+}
+
 private struct PlaneClip: Shape {
     let safeArea: EdgeInsets
 

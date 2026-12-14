@@ -45,6 +45,9 @@ public enum MapBackground: Sendable {
     /// A gradient across the map (left to right on vertical maps, top to bottom on horizontal ones),
     /// so it tiles seamlessly along the scroll axis.
     case gradient([Color])
+    /// Rolling hills drawn as contour lines, levelled beside the road. The lines are drawn on
+    /// the ground, so on a tilted map they lean away with it.
+    case terrain(TerrainStyle)
 }
 
 /// How the road is drawn.
@@ -144,6 +147,8 @@ public struct Decoration: Sendable {
         case symbol(String)
         /// Any image. Template images are tinted with the decoration's colour.
         case image(Image)
+        /// A drawn tree, its leaves in the decoration's colour.
+        case tree(TreeStyle)
     }
 
     public var content: Content

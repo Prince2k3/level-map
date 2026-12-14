@@ -37,7 +37,7 @@ struct MapDemo: View {
     }
 
     enum Look: String, CaseIterable, Identifiable {
-        case meadow = "Meadow", desert = "Desert", snow = "Snow", chapters = "Chapters"
+        case meadow = "Meadow", desert = "Desert", snow = "Snow", outdoors = "Outdoors", chapters = "Chapters"
         var id: Self { self }
     }
 
@@ -55,6 +55,13 @@ struct MapDemo: View {
     @State private var horizontal = ProcessInfo.processInfo.arguments.contains("-horizontal")
     // `-perspective` on launch starts the demo tilted.
     @State private var tilted = ProcessInfo.processInfo.arguments.contains("-perspective")
+    /// The hour the Outdoors sun is drawn for. `-hour 18.5` on launch sets it; otherwise now.
+    @State private var hour: Double = {
+        let hour = UserDefaults.standard.double(forKey: "hour")
+        if hour > 0 { return hour }
+        let now = Calendar.current.dateComponents([.hour, .minute], from: .now)
+        return Double(now.hour ?? 12) + Double(now.minute ?? 0) / 60
+    }()
     // A simulated walk to the next level, as if each level were a place to reach on foot.
     // `-walk` on launch starts walking.
     @State private var walking = ProcessInfo.processInfo.arguments.contains("-walk")
@@ -102,7 +109,8 @@ struct MapDemo: View {
             }
             // Room for the avatar, which stands above its level's node, at every edge of the map.
             .levelMapEdgeInset(sample.nodeSize / 2 + 46)
-            .levelMapPerspective(tilted ? .tilted(degrees: 45) : .flat)
+            .levelMapPerspective(perspective)
+            .levelMapSky { sky in OutdoorSky(sun: DemoSun(hour: hour), sky: sky) }
             // Rebuild the map when its shape changes, so it reopens on the current level.
             .id("\(sample)-\(startsAtEnd)-\(horizontal)-\(tilted)")
         }
@@ -136,6 +144,16 @@ struct MapDemo: View {
                 }
             }
         }
+    }
+
+    /// Outdoors, the map leans a little further to show the sky, lit by the sun.
+    private var perspective: LevelMapPerspective {
+        guard tilted else { return .flat }
+        guard look == .outdoors, sample != .lessons, sample != .trail, sample != .exported else {
+            return .tilted(degrees: 45)
+        }
+        let sun = DemoSun(hour: hour)
+        return .tilted(degrees: 50, hazeColor: sun.haze, light: sun.light, horizon: .atDistance(2))
     }
 
     private var map: some View {
@@ -205,6 +223,7 @@ struct MapDemo: View {
         case .meadow: map.levelMapTheme(.meadow)
         case .desert: map.levelMapTheme(.desert)
         case .snow: map.levelMapTheme(.snow)
+        case .outdoors: map.levelMapTheme(.outdoors)
         case .chapters:
             // A new look every 20 levels; level 5,001 starts chapter 250.
             map.levelMapChapters(every: 20) { chapter in
@@ -230,6 +249,16 @@ struct MapDemo: View {
                 // Only vertical maps tilt.
                 Toggle("3D", isOn: $tilted)
                     .disabled(horizontal)
+            }
+            if look == .outdoors && tilted && !horizontal {
+                HStack {
+                    Image(systemName: "sun.horizon")
+                    Slider(value: $hour, in: 0...24)
+                        .accessibilityLabel("Time of day")
+                        .accessibilityValue(Text(verbatim: String(format: "%02d:%02d", Int(hour) % 24, Int(hour * 60) % 60)))
+                    Text(verbatim: String(format: "%02d:%02d", Int(hour) % 24, Int(hour * 60) % 60))
+                        .monospacedDigit()
+                }
             }
             HStack {
                 Button("Complete level") { current += 1; metresLeft = Self.legLength }

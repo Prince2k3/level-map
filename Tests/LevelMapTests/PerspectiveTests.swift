@@ -9,6 +9,14 @@ import Testing
         #expect(PlaneProjection(.flat, screen: screen) == nil)
     }
 
+    @Test func hazeIsWhiteUnlessTinted() throws {
+        let plain = try #require(PlaneProjection(.tilted(degrees: 45), screen: screen))
+        #expect(plain.hazeColor == .white)
+        let dusk = try #require(PlaneProjection(.tilted(degrees: 45, hazeColor: .orange), screen: screen))
+        #expect(dusk.hazeColor == .orange)
+        #expect(LevelMapPerspective.tilted(degrees: 45) != .tilted(degrees: 45, hazeColor: .orange))
+    }
+
     @Test func bottomEdgeIsDrawnInPlace() throws {
         let plane = try #require(PlaneProjection(.tilted(degrees: 45), screen: screen))
         for x in [0, plane.size.width / 2, plane.size.width] {
