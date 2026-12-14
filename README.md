@@ -11,22 +11,22 @@ of drawing it as an SVG. It can show thousands of levels, or never end.
 
 ## Examples
 
-Every map below is a `LevelMap` from the demo app. Only the route, the theme, the node views and
-the layers change.
+Every map below is a `LevelMap` from the demo app, shown in 3D with
+`.levelMapPerspective(.tilted())`. Only the route, the theme, the node views and the layers change.
 
 <p>
-  <img src="docs/images/lessons.png" width="200" alt="A course path in the style of language-learning apps: no visible road, chunky round lesson buttons weaving down a white page, a coral Unit 2 banner across the map, gold checkmarks for finished lessons, the current lesson with a progress ring and a START callout, grey locked lessons, and an illustration beside the path">
-  <img src="docs/images/trail.png" width="200" alt="A dark hiking trail: a dotted road that glows green where it has been walked, stops labelled on alternating sides, today's leg as a soft band and a Goal pennant">
-  <img src="docs/images/chapters.png" width="200" alt="The meadow theme: a winding sand road with numbered orange levels behind the walker, grey levels ahead, and trees and flowers scattered clear of the road">
-  <img src="docs/images/snow.png" width="200" alt="The snow theme on a zigzag route: a blue road, numbered levels, and trees, mountains and snowflakes beside it">
+  <img src="docs/images/lessons.png" width="200" alt="A course path in the style of language-learning apps, tilted in 3D: no visible road, chunky round lesson buttons standing on a white page and shrinking into the distance, a coral Unit 2 banner across the map, gold checkmarks for finished lessons, the current lesson with a progress ring and a START callout, grey locked lessons, and an illustration beside the path">
+  <img src="docs/images/trail.png" width="200" alt="A dark hiking trail, tilted in 3D: a dotted road that glows green where it has been walked, stops labelled on alternating sides, today's leg as a soft band and a Goal pennant">
+  <img src="docs/images/chapters.png" width="200" alt="The meadow theme in 3D: a winding road leaning away into a desert chapter, numbered orange levels behind the walker, grey levels ahead, friend and chest marks beside the road, and upright trees and flowers casting soft shadows">
+  <img src="docs/images/snow.png" width="200" alt="The snow theme on a zigzag route in 3D: a blue road leaning away, numbered levels shrinking into the distance, and upright trees and mountains casting soft shadows">
 </p>
 
 | Sample | Shows | Launch with |
 | --- | --- | --- |
-| Lessons | No road, unit banners in a full-width layer, illustrations placed by `placement(ofLevel:)` | `-sample Lessons -current 10` |
-| Trail | Dotted road with glow, labels by side, goal pennant, follow camera | `-sample Trail -current 3` |
-| World | Endless serpentine with chapters and theme transitions | `-sample World -look Chapters -current 16` |
-| Zigzag | Built-in `.zigzag` route with the snow theme | `-sample Zigzag -look Snow -current 6` |
+| Lessons | No road, unit banners in a full-width layer, illustrations placed by `placement(ofLevel:)` | `-sample Lessons -current 10 -perspective` |
+| Trail | Dotted road with glow, labels by side, goal pennant, follow camera | `-sample Trail -current 3 -perspective` |
+| World | Endless serpentine with chapters and theme transitions | `-sample World -look Chapters -current 16 -perspective` |
+| Zigzag | Built-in `.zigzag` route with the snow theme | `-sample Zigzag -look Snow -current 6 -perspective` |
 
 ## Features
 
@@ -57,7 +57,7 @@ iOS 18, macOS 14 and visionOS 1. Swift 6.
 Add the package in Xcode with **File › Add Package Dependencies**, or in `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/Prince2k3/level-map.git", from: "0.5.0"),
+.package(url: "https://github.com/Prince2k3/level-map.git", from: "0.6.0"),
 ```
 
 Then add the `LevelMap` product to your target. If you want the editor, add `LevelMapEditor` to a
